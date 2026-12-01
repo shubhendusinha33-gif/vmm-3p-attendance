@@ -381,17 +381,27 @@
     }
     const donut = (v, c, size = 84) => { const R = 30, C = 2 * Math.PI * R, L = C * Math.min(v, 100) / 100;
       return `<svg width="${size}" height="${size}" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="${R}" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="43" cy="43" r="${R}" fill="none" stroke="${c}" stroke-width="11" stroke-dasharray="${L} ${C}" transform="rotate(-90 43 43)" stroke-linecap="round"/><text x="43" y="48" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">${v}%</text></svg>`; };
+    // v5.7: Security P / H / P* / MP / A for the stores in view (server sends one row per store → same numbers in every view)
+    function sgSum() {
+      const d = S.d, set = cx().set, o = { P: 0, H: 0, Pstar: 0, MP: 0, A: 0 };
+      if (!d.sg_rows) return d.sg_counts;
+      const req = new Map(); cx().raw.forEach((x) => { if (x.c === 'SEC') req.set(x.s, (req.get(x.s) || 0) + x.req); });
+      const seen = new Set();
+      d.sg_rows.forEach(([s, p, h, ps, mp, ax]) => { if (!set.has(s)) return; seen.add(s);
+        o.P += p; o.H += h; o.Pstar += ps; o.MP += mp; o.A += Math.max((req.get(s) || 0) - p - h - ps - mp, ax); });
+      req.forEach((q, s) => { if (!seen.has(s)) o.A += q; });
+      return o;
+    }
     function paintLadder(raw) {
       const cs = S.lock ? cats().filter((c) => c.id === S.lock) : cats();
       const ix = mkIx(raw);
       const sums = cs.map((c) => { let q = 0, p = 0; const z = new Set(); ix.forEach((a, s) => a.forEach((x) => { if (x.c !== c.id) return; q += x.req; p += Math.min(x.p, x.req); if (x.req && !x.p) z.add(s); }));
         return { c, q, p, v: pct(p, q), z: z.size }; });
       let sg = '';
-      const g = S.d.sg_counts;
-      if (g && hasCat('SEC') && catOk('SEC')) {
-        const filtered = S.zfm || S.am || S.q || S.path.length;
-        sg = `<div class="sub" style="margin-top:12px;font-weight:700">Security ${S.d.sg_final ? '· final (hours rule)' : '· live (punched IN)'}${filtered ? ' · all your stores' : ''}</div>
-          <div class="sgrow"><span class="tg ok" title="Present">P ${fmt(g.P)}</span><span class="tg acc" title="Manual present by RLPO">P* ${fmt(g.Pstar)}</span><span class="tg amb" title="Half day">H ${fmt(g.H)}</span><span class="tg red" title="Absent">A ${fmt(g.A)}</span><span class="tg grey" title="IN without OUT: counts Absent until RLPO decides">MP ${fmt(g.MP)} (A till RLPO)</span></div>`;
+      if (S.d.sg_counts && hasCat('SEC') && catOk('SEC')) {
+        const g = sgSum(), nS = cx().stores.length;
+        sg = `<div class="sub" style="margin-top:12px;font-weight:700">Security · ${S.d.sg_final ? 'final (hours rule: P + H = present)' : 'live (punched IN)'} · ${nS} store${pl(nS)}</div>
+          <div class="sgrow"><span class="tg ok" title="Present">P ${fmt(g.P)}</span><span class="tg acc" title="Manual present by RLPO / AM">P* ${fmt(g.Pstar)}</span><span class="tg amb" title="Half day">H ${fmt(g.H)}</span><span class="tg red" title="Absent">A ${fmt(g.A)}</span><span class="tg grey" title="IN without OUT: counts Absent until RLPO / AM decides">MP ${fmt(g.MP)} (A till decided)</span></div>`;
       }
       // v5.5: brand (Travel / CDIT) or vendor (HK / Security) donuts for the picked dept · top 7 by requirement, highest % first
       let bx = '';
@@ -405,20 +415,15 @@
             ${rest.length ? `<div class="dn">${donut(pct(more.p, more.q), col(pct(more.p, more.q)))}<b>+ ${rest.length} more</b><small>${fmt(more.p)} / ${fmt(more.q)}</small></div>` : ''}</div>`}</div>`;
       }
       V.q('[data-ld="lad"]').innerHTML = `<div class="dnz">${sums.map((x) => `<button type="button" class="dn ${S.cat === x.c.id ? 'on' : ''}" data-cat="${S.lock ? esc(x.c.id) : S.cat === x.c.id ? '' : esc(x.c.id)}" title="${esc(catName(x.c))}: ${fmt(x.p)} of ${fmt(x.q)}">
-          ${x.q ? donut(x.v, col(x.v)) : donut(0, 'var(--track)')}<b>${esc(catName(x.c))}</b><small>${x.q ? `${fmt(x.p)} / ${fmt(x.q)}` : 'Not required'}</small>${x.z ? `<small style="color:var(--red)">${x.z} store${pl(x.z)} with 0</small>` : ''}</button>`).join('')}</div>
+          ${x.q ? donut(x.v, col(x.v)) : donut(0, 'var(--track)')}<b>${esc(catName(x.c))}</b><small>${x.q ? `${fmt(x.p)} / ${fmt(x.q)}${x.q > x.p ? ` · <b style="color:var(--red)">gap ${fmt(x.q - x.p)}</b>` : ''}` : 'Not required'}</small>${x.c.id === 'SEC' && x.q ? `<small><span class="tg ${S.d.sg_final ? 'amb' : 'info'}" style="font-size:10.5px">${S.d.sg_final ? 'Final · hours rule' : 'Live · punched IN'}</span></small>` : ''}${x.c.id === 'HK' && x.q && S.shift !== 'B' ? `<small style="color:var(--mut)">as per store M/E split</small>` : ''}${x.z ? `<small style="color:var(--red)">${x.z} store${pl(x.z)} with 0</small>` : ''}</button>`).join('')}</div>
         ${bx}
         <div class="leg"><span><i style="background:var(--ok)"></i>90%+</span><span><i style="background:var(--amb)"></i>70–90%</span><span><i style="background:var(--red)"></i>Below 70%</span></div>${sg}`;
     }
     const sortSeg = () => `<div class="seg" title="Sort by %"><button type="button" data-sort="hi" class="${S.sort === 'hi' ? 'on' : ''}">▼ High % first</button><button type="button" data-sort="lo" class="${S.sort === 'lo' ? 'on' : ''}">▲ Low % first</button><button type="button" data-sort="az" class="${S.sort === 'az' ? 'on' : ''}" title="ZFM / AM / store name A–Z">A–Z name</button></div>`;
     const CAP = 150;
     const capRow = (n, cols) => (n > CAP && !S.all ? `<tr><td class="l" colspan="${cols}"><button type="button" class="btn s sm" data-all="1">Show all ${fmt(n)} rows</button> <span class="hint">first ${CAP} shown for speed</span></td></tr>` : '');
-    /* dept summary: depts (or brands / vendors of the picked dept) in columns (Req / Avl / %), National by ZFM → AM → Store */
-    function paintMatrix(stores) {
-      const el = V.q('[data-ld="mx"]'); if (!el) return;
-      const start = me.role === 'am' || me.role === 'rlpo' ? 'store' : me.role === 'zfm' ? 'am' : 'zfm';
-      const path = S.mx || [], lv = path.length ? path[path.length - 1].next : start;
-      let st = stores; path.forEach((p) => { st = st.filter((x) => (x[p.key] || '—') === p.val); });
-      // columns + which rows feed them
+    /* v5.7: dept (or brand / vendor) columns + which rows feed them · shared by the dept summary and Excel */
+    function mxCols() {
       let cols, colOf, ix, totName = 'Total';
       if (bdReady()) {
         const keys = subKeys().filter((x) => !S.sub || x.k === S.sub);
@@ -430,21 +435,31 @@
         const cs = S.lock ? cats().filter((c) => c.id === S.lock) : cats();
         cols = cs.map((c) => [c.id, catName(c)]); colOf = (r) => r.c; ix = ixOf(S.d);
       }
+      return { cols, colOf, ix, totName };
+    }
+    /* dept summary: depts (or brands / vendors of the picked dept) in columns (Req / Avl / %), National by ZFM → AM → Store */
+    function paintMatrix(stores) {
+      const el = V.q('[data-ld="mx"]'); if (!el) return;
+      const start = me.role === 'am' || me.role === 'rlpo' ? 'store' : me.role === 'zfm' ? 'am' : 'zfm';
+      const path = S.mx || [], lv = path.length ? path[path.length - 1].next : start;
+      let st = stores; path.forEach((p) => { st = st.filter((x) => (x[p.key] || '—') === p.val); });
+      const { cols, colOf, ix, totName } = mxCols();
       const K = { zfm: (s) => s.zfm || '—', am: (s) => s.am || '—', store: (s) => s.code }, N = { zfm: (s) => s.zfm_name || s.zfm || '—', am: (s) => s.am_name || s.am || '—', store: (s) => `${s.code} · ${s.name || ''}` };
       const g = new Map(), all = { c: {}, t: { q: 0, p: 0 } };
       const add = (o, k, r) => { const x = o.c[k] || (o.c[k] = { q: 0, p: 0 }); x.q += r.req; x.p += Math.min(r.p, r.req); o.t.q += r.req; o.t.p += Math.min(r.p, r.req); };
-      st.forEach((s) => { const k = K[lv](s); let o = g.get(k); if (!o) g.set(k, (o = { k, n: N[lv](s), c: {}, t: { q: 0, p: 0 } }));
+      st.forEach((s) => { const k = K[lv](s); let o = g.get(k); if (!o) g.set(k, (o = { k, n: N[lv](s), c: {}, t: { q: 0, p: 0 }, split: lv === 'store' && s.hk_split_set === false }));
         (ix.get(s.code) || []).forEach((r) => { const ck = colOf(r); if (ck == null) return; add(o, ck, r); const a = all.c[ck] || (all.c[ck] = { q: 0, p: 0 }); a.q += r.req; a.p += Math.min(r.p, r.req); all.t.q += r.req; all.t.p += Math.min(r.p, r.req); }); });
-      const cell = (o) => { o = o || { q: 0, p: 0 }; const v = pct(o.p, o.q); return `<td class="bl">${o.q ? fmt(o.q) : '—'}</td><td>${o.q || o.p ? fmt(o.p) : '—'}</td><td>${o.q ? `<span class="tg ${v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red'}">${v}%</span>` : ''}</td>`; };
+      const cell = (o, warn) => { o = o || { q: 0, p: 0 }; const v = pct(o.p, o.q), gp = o.q - o.p;
+        return `<td class="bl"${warn ? ' title="HK split (Morning / Evening) not entered by the store: whole HK count is in Morning"' : ''}>${o.q ? fmt(o.q) : '—'}${warn ? ' <span class="tg amb" style="font-size:10px;padding:0 4px">split?</span>' : ''}</td><td>${o.q || o.p ? fmt(o.p) : '—'}</td><td style="font-weight:700;color:${gp > 0 ? 'var(--red)' : 'var(--mut)'}">${o.q ? (gp > 0 ? '-' + fmt(gp) : '0') : ''}</td><td>${o.q ? `<span class="tg ${v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red'}">${v}%</span>` : ''}</td>`; };
       const lines = [...g.values()].map((x) => ({ ...x, req: x.t.q, pc: pct(x.t.p, x.t.q) })).sort(byPct);
       const shown = S.all ? lines : lines.slice(0, CAP);
       const head = { zfm: 'ZFM', am: 'AM', store: 'Store' }[lv];
       el.innerHTML = `<div class="hd"><div><h2>Department summary · Required / Available${S.cat && bdReady() ? ' · ' + esc(cname(S.cat)) + ' by ' + subKind().toLowerCase() : ''}</h2><div class="sub">${lv === 'store' ? 'Stores' : 'Click a row to drill down'} · ${S.sort === 'az' ? 'name A–Z' : S.sort === 'hi' ? 'highest % first' : 'lowest % first'}</div></div>${sortSeg()}</div>
         <div class="bc" style="margin-top:6px"><button type="button" data-mx="-1">${me.role === 'admin' || me.role === 'hodept' ? 'National' : 'All my stores'}</button>${path.map((p, i) => ` › <button type="button" data-mx="${i}">${esc(p.name)}</button>`).join('')}</div>
-        <div class="tw"><table class="mxt"><thead><tr><th class="l" rowspan="2">${head}</th>${cols.map((c) => `<th colspan="3" class="bl" style="text-align:center">${esc(c[1])}</th>`).join('')}<th colspan="3" class="bl" style="text-align:center">${esc(totName)}</th></tr>
-        <tr>${[...cols, 0].map(() => '<th class="bl">Req</th><th>Avl</th><th>%</th>').join('')}</tr></thead><tbody>
-        ${shown.map((x) => `<tr class="click" data-mxk="${esc(x.k)}" data-mxn="${esc(x.n)}"${lv === 'store' ? ' data-mxstore="1"' : ''}><td class="l"><span class="lk">${esc(x.n)}</span>${lv === 'store' ? '' : ' ›'}</td>${cols.map((c) => cell(x.c[c[0]])).join('')}${cell(x.t)}</tr>`).join('') || '<tr><td class="l" colspan="40" style="color:var(--mut)">No stores</td></tr>'}
-        ${capRow(lines.length, cols.length * 3 + 4)}
+        <div class="tw"><table class="mxt"><thead><tr><th class="l" rowspan="2">${head}</th>${cols.map((c) => `<th colspan="4" class="bl" style="text-align:center">${esc(c[1])}</th>`).join('')}<th colspan="4" class="bl" style="text-align:center">${esc(totName)}</th></tr>
+        <tr>${[...cols, 0].map(() => '<th class="bl">Req</th><th>Avl</th><th>Gap</th><th>%</th>').join('')}</tr></thead><tbody>
+        ${shown.map((x) => `<tr class="click" data-mxk="${esc(x.k)}" data-mxn="${esc(x.n)}"${lv === 'store' ? ' data-mxstore="1"' : ''}><td class="l"><span class="lk">${esc(x.n)}</span>${lv === 'store' ? '' : ' ›'}</td>${cols.map((c) => cell(x.c[c[0]], x.split && c[0] === 'HK' && S.shift !== 'B')).join('')}${cell(x.t)}</tr>`).join('') || '<tr><td class="l" colspan="40" style="color:var(--mut)">No stores</td></tr>'}
+        ${capRow(lines.length, cols.length * 4 + 5)}
         ${lines.length > 1 ? `<tr class="tot"><td class="l"><b>Total</b></td>${cols.map((c) => cell(all.c[c[0]])).join('')}${cell(all.t)}</tr>` : ''}</tbody></table></div>`;
     }
     function level() { return S.alert ? 'store' : S.path.length ? S.path[S.path.length - 1].next : S.view; }
@@ -534,13 +549,32 @@
       if (scroll) sdEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
+    // v5.7: one file, 3 tabs · Current (store rows ZFM → AM → Store) · ZFM · AM · Req / Avl / Gap / % per dept (or brand / vendor)
     function excel() {
-      if (!S.lines.length) return toast('Nothing to export');
-      const H = S.lv === 'dept' && bdReady() ? subKind() : { zfm: 'ZFM', am: 'AM', store: 'Store', dept: 'Dept' }[S.lv], ds = weekDates();
-      downloadXlsx(S.lines.map((l) => ({ [H]: S.lv === 'store' ? l.key : l.name, ...(S.lv === 'store' ? { 'Store name': l.name, AM: l.am, ZFM: l.zfm } : {}), ...(S.lv === 'am' ? { ZFM: l.zfm } : {}),
-        ...(S.lv !== 'store' ? { Stores: l.n } : {}), Required: l.req, Present: l.p, Gap: l.req - l.p, '%': l.req ? l.pc : '', 'Stores with 0': l.zero,
-        ...(S.alert ? { Why: l.info || '' } : {}), ...(l.wk ? Object.fromEntries(l.wk.r.map((q, i) => [`${fmtDay(ds[i])} %`, q ? pct(l.wk.p[i], q) : ''])) : {}) })),
-      `3PA_Live_${H}_${S.date}_${S.shift}${S.upto ? '_' + S.upto.replace(':', '') : ''}${S.cat ? '_' + S.cat : ''}${S.sub && bdReady() ? '_' + String(S.bd.lab[S.sub] || '').replace(/\W+/g, '') : ''}.xlsx`, 'Live');
+      if (!S.d) return;
+      let stores = cx().stores;
+      if (S.alert) { const m = new Set(alertStores(S.alert).map((x) => x.s)); stores = stores.filter((x) => m.has(x.code)); }
+      if (!stores.length) return toast('Nothing to export');
+      let cols, colOf, ix;
+      if (bdReady()) { const keys = subKeys().filter((x) => !S.sub || x.k === S.sub); cols = keys.map((x) => [x.k, x.name]); colOf = (r) => (S.sub && r.k !== S.sub ? null : r.k); ix = S.bd.ix; }
+      else { const cs = (S.lock ? cats().filter((x) => x.id === S.lock) : cats()).filter((x) => catOk(x.id)); cols = cs.map((x) => [x.id, catName(x)]); colOf = (r) => (catOk(r.c) ? r.c : null); ix = ixOf(S.d); }
+      const blank = () => ({ c: {}, t: { q: 0, p: 0 }, n: 0 });
+      const addStore = (o, code) => { o.n++; (ix.get(code) || []).forEach((r) => { const k = colOf(r); if (k == null) return; const x = o.c[k] || (o.c[k] = { q: 0, p: 0 });
+        const p = Math.min(r.p, r.req); x.q += r.req; x.p += p; o.t.q += r.req; o.t.p += p; }); return o; };
+      const nums = (o) => { const out = {}; [...cols, ['_t', 'Total']].forEach(([k, n]) => { const x = k === '_t' ? o.t : o.c[k] || { q: 0, p: 0 };
+        out[`${n} Req`] = x.q; out[`${n} Avl`] = x.p; out[`${n} Gap`] = x.p - x.q; out[`${n} %`] = x.q ? pct1(x.p, x.q) : ''; }); return out; };
+      const by = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
+      const zn = (x) => x.zfm_name || x.zfm || '—', an = (x) => x.am_name || x.am || '—';
+      const sorted = stores.slice().sort((a, b) => by(zn(a), zn(b)) || by(an(a), an(b)) || by(a.code, b.code));
+      const hk = hasCat('HK') && catOk('HK') && !bdReady();
+      const cur = sorted.map((x) => ({ ZFM: zn(x), AM: an(x), Store: x.code, 'Store name': x.name || '', ...nums(addStore(blank(), x.code)),
+        ...(hk ? { 'HK split': x.hk_split_set === false ? 'Not set' : 'Set' } : {}) }));
+      const grp = (keyFn, head) => { const m = new Map(); sorted.forEach((x) => { const k = keyFn(x); let o = m.get(k); if (!o) m.set(k, (o = { ...blank(), head: head(x) })); addStore(o, x.code); });
+        return [...m.values()].map((o) => ({ ...o.head, Stores: o.n, ...nums(o) })); };
+      const zfmT = grp((x) => x.zfm || '—', (x) => ({ ZFM: zn(x) }));
+      const amT = grp((x) => (x.zfm || '—') + '|' + (x.am || '—'), (x) => ({ ZFM: zn(x), AM: an(x) }));
+      const tag = `${S.date}_${S.shift}${S.upto ? '_' + S.upto.replace(':', '') : ''}${S.cat ? '_' + S.cat : ''}${S.sub && bdReady() ? '_' + String(S.bd.lab[S.sub] || '').replace(/\W+/g, '') : ''}`;
+      downloadXlsxBook([['Current', cur], ['ZFM', zfmT], ['AM', amT]], `3PA_Live_${tag}.xlsx`);
     }
 
     /* ---------- events ---------- */
@@ -655,7 +689,7 @@
     S.sel = new Set(); S.f = { kind: '', store: '' };
     const title = me.role === 'rlpo' ? 'SG approvals' : decider ? 'Approvals' : 'Approvals (view only)';
     const sub = me.role === 'rlpo' ? 'Security mis-punch (IN without OUT) and time edits from your stores. Until you decide, a mis-punch counts as Absent. Add a remark if you want; every decision is saved.'
-      : me.role === 'am' ? 'Requests from your stores (comp-off, staff detail change). Add a remark if you want; every decision is saved with who and when. Security requests go to the RLPO.'
+      : me.role === 'am' ? 'Requests from your stores: comp-off, staff detail change and Security mis-punch / time edits (you or the RLPO can decide those). Add a remark if you want; every decision is saved with who and when.'
       : isAdm ? 'Admin can approve or reject every request (AM, RLPO and SM ones). Tick rows and use the bar to decide many at once. A remark is mandatory to reject; optional to approve. Security approved in bulk = P.'
         : 'Store requests are decided by their AM; Security mis-punch / edits by the RLPO. You can watch and download, not decide.';
     V.el.insertAdjacentHTML('beforeend', `<div><h1 class="pt">${esc(title)}</h1><div class="sub">${esc(sub)}</div></div>
@@ -711,7 +745,7 @@
       const c = (S.hist && S.hist.counts) || {}, all = (c.pending || 0) + (c.approved || 0) + (c.rejected || 0);
       return `<div class="toolrow" style="margin-top:6px"><span class="ftl"><label class="sub" style="margin:0">From <input class="f" type="date" data-h="from" value="${S.from}" max="${today}"></label>
         <label class="sub" style="margin:0">To <input class="f" type="date" data-h="to" value="${S.to}" max="${today}"></label>
-        ${me.role === 'rlpo' ? '' : `<select data-h="group" aria-label="Type"><option value="all"${S.group === 'all' ? ' selected' : ''}>All types</option><option value="other"${S.group === 'other' ? ' selected' : ''}>Store → AM</option><option value="sg"${S.group === 'sg' ? ' selected' : ''}>Security → RLPO</option></select>`}
+        ${me.role === 'rlpo' ? '' : `<select data-h="group" aria-label="Type"><option value="all"${S.group === 'all' ? ' selected' : ''}>All types</option><option value="other"${S.group === 'other' ? ' selected' : ''}>Store → AM</option><option value="sg"${S.group === 'sg' ? ' selected' : ''}>Security → RLPO / AM</option></select>`}
         <input class="f" data-h="q" placeholder="Search store / name / approver" value="${esc(S.q)}" style="width:220px"></span><button type="button" class="btn sm" data-h="xls">⬇ Excel</button></div>
         ${S.hist ? `<div class="stat" style="margin-top:10px">${[['all', 'All', all, ''], ['pending', 'Pending', c.pending || 0, 'a'], ['approved', 'Approved', c.approved || 0, ''], ['rejected', 'Rejected', c.rejected || 0, 'r']]
           .map(([k, l, n, cls]) => `<button type="button" data-hs="${k}" class="${S.status === k ? 'on' : ''} ${cls}">${l}<b>${n}</b></button>`).join('')}</div>` : ''}`;
@@ -810,10 +844,10 @@
     const V = mount(root, { bar: false });
     const today = todayIST(), minD = addDays(today, -45);
     const S = { stores: [], store: '', date: today, guards: [], st: {}, done: [], seq: 0 };
-    V.el.insertAdjacentHTML('beforeend', `<div><h1 class="pt">Manual present (exception)</h1><div class="sub">Only RLPO. Marks a guard Present when the punch could not happen. Shows as <span class="tg acc">P*</span> everywhere; the reason is mandatory and logged.</div></div>
+    V.el.insertAdjacentHTML('beforeend', `<div><h1 class="pt">Manual present (exception)</h1><div class="sub">RLPO or AM of the store. Marks a guard Present when the punch could not happen. Shows as <span class="tg acc">P*</span> everywhere; the reason is mandatory and logged.</div></div>
       <div class="card" data-mn="form">${spin}</div><div class="card" data-mn="day"></div><div class="card" data-mn="done" hidden></div>`);
     const form = V.q('[data-mn="form"]'), day = V.q('[data-mn="day"]'), done = V.q('[data-mn="done"]');
-    if (me.role !== 'rlpo') { form.innerHTML = '<div class="note w">Only an RLPO login can mark Manual present.</div>'; day.hidden = true; return { reload() {} }; }
+    if (!['rlpo', 'am'].includes(me.role) || me.view_by) { form.innerHTML = '<div class="note w">Only an RLPO or AM login can mark Manual present.</div>'; day.hidden = true; return { reload() {} }; }
     const SGL = { P: 'P', H: 'H · half day', A: 'A', MP: 'MP · with RLPO', 'P*': 'P* · manual', IN: 'On duty' };
     const SGC = { P: 'ok', H: 'amb', A: 'red', MP: 'grey', 'P*': 'acc', IN: 'info' };
 
@@ -893,15 +927,126 @@
     return { reload: loadStore };
   }
 
+
+  /* =====================================================================
+     v5.7: AM / ADMIN DIRECT EDIT of one store (same RPCs as SM / ASM, with p_store) · reason mandatory, logged "Direct by AM"
+     ===================================================================== */
+  const CATN = { HK: 'Housekeeping', SEC: 'Security', TBP: 'Travel Brand Promoter', CDIT: 'CDIT Promoter' };
+  function StoreEdit(me, code, name, onDone) {
+    const today = todayIST(), yday = addDays(today, -1);
+    const md = modal(`<div class="hd"><div><h3 style="margin:0">✏️ ${esc(code)} · ${esc(name || '')}</h3><div class="sub">Direct edit as ${esc(me.role === 'admin' ? 'Admin' : 'AM')} · no approval · reason is mandatory and logged with your name</div></div><button type="button" class="btn s sm" data-close>✕</button></div>
+      <div data-se="hk" style="margin-top:10px"></div><div data-se="list" style="margin-top:10px">${spin}</div>`, { cls: 'wide' });
+    md.style.maxWidth = '860px'; md.style.width = '100%';
+    const S = { rows: [], brands: {}, hk: null, act: null, q: '' };
+    const box = (k) => md.querySelector(`[data-se="${k}"]`);
+    async function load() {
+      const [a, h, c] = await Promise.all([rpc('associates_list', { p_token: me.token, p_store: code }), rpc('hk_split_get', { p_token: me.token, p_store: code }), rpc('actual_get', { p_token: me.token, p_store: code })]);
+      if (!md.isConnected) return;
+      if (!a || !a.ok) { box('list').innerHTML = errBox(a); return; }
+      if (a.can_edit === false) { box('list').innerHTML = '<div class="note w">You can only view this store.</div>'; return; }
+      S.rows = a.rows || []; S.brands = a.brands || {}; S.hk = h && h.ok ? h : null; S.act = c && c.ok ? c : null;
+      paintHk(); paintList();
+    }
+    function paintHk() {
+      const h = S.hk, act = S.act;
+      const actRows = (act && act.rows) || [];
+      box('hk').innerHTML = `<div class="cols2" style="gap:10px">
+        <div class="card" style="padding:10px 12px"><b>HK split (Morning / Evening)</b>${!h || !h.has_hk ? '<div class="sub">No Housekeeping total set for this store.</div>' : `
+          <div class="sub">Target ${h.total}${h.actual != null ? ` (reporting; budget ${h.budget})` : ''} · ${h.set ? `now M ${h.morning} / E ${h.evening}` : '<span style="color:var(--amb)">not set</span>'}</div>
+          <div class="ftl" style="margin-top:6px"><input class="f" type="number" min="0" max="99" data-hk="m" value="${h.set ? h.morning : ''}" placeholder="Morning" style="width:90px"><input class="f" type="number" min="0" max="99" data-hk="e" value="${h.set ? h.evening : ''}" placeholder="Evening" style="width:90px"><button type="button" class="btn sm" data-se-act="hk">Save split</button></div>`}</div>
+        <div class="card" style="padding:10px 12px"><b>Actual reporting count</b><div class="sub">% stays on budget; shows Reporting / Excess</div>
+          ${actRows.length ? actRows.map((x) => `<div class="ftl" style="margin-top:6px"><span style="min-width:110px">${esc(CATN[x.c] || x.c)} · budget ${x.budget}</span><input class="f" type="number" min="0" max="99" data-act="${esc(x.c)}" value="${x.actual ?? ''}" placeholder="Actual" style="width:80px"><button type="button" class="btn s sm" data-se-act="act" data-c="${esc(x.c)}">Save</button></div>`).join('') : '<div class="sub">No HK / Security budget.</div>'}</div></div>`;
+    }
+    function paintList() {
+      const q = S.q.trim().toUpperCase();
+      const rows = S.rows.filter((a) => !q || [a.name, a.code, a.vendor, a.brand].join(' ').toUpperCase().includes(q));
+      const groups = {}; rows.forEach((a) => (groups[a.c] = groups[a.c] || []).push(a));
+      box('list').innerHTML = `<div class="ftl"><input class="f" data-se="q" placeholder="Find staff / code / vendor" value="${esc(S.q)}" style="width:240px"><span class="hint">${S.rows.length} staff registered</span></div>
+        ${Object.keys(groups).sort().map((c) => `<div class="sub" style="margin:12px 0 4px;font-weight:700">${esc(CATN[c] || c)} · ${groups[c].length}</div>
+        <div class="tw"><table><thead><tr><th class="l">Name</th><th class="l">Code</th><th class="l">${c === 'HK' || c === 'SEC' ? 'Vendor' : 'Brand · vendor'}</th><th class="l">Phone</th><th class="l">Actions</th></tr></thead><tbody>
+        ${groups[c].map((a) => `<tr><td class="l"><b>${esc(a.name)}</b>${a.bs ? ' <span class="tg info">Break shift</span>' : ''}</td><td class="l">${esc(a.code || '')}</td><td class="l">${esc([a.brand, a.vendor].filter(Boolean).join(' · ') || '—')}</td>
+          <td class="l">${a.phone ? '<span class="tg ok">Linked</span>' : '<span class="tg grey">Not linked</span>'}</td>
+          <td class="l" style="white-space:nowrap"><button type="button" class="btn s sm" data-se-act="edit" data-id="${a.id}" title="Edit name / vendor / brand">✏️</button>
+            <button type="button" class="btn s sm" data-se-act="del" data-id="${a.id}" title="Delete wrong punch (today / yesterday)">🗑️</button>
+            <button type="button" class="btn s sm" data-se-act="bs" data-id="${a.id}" title="Break shift ${a.bs ? 'OFF' : 'ON'}">⏸️</button>
+            <button type="button" class="btn s sm" data-se-act="wo" data-id="${a.id}" title="Week off">🌙</button>
+            ${a.phone ? `<button type="button" class="btn s sm" data-se-act="ph" data-id="${a.id}" title="Change phone link">📱</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="sub" style="margin-top:8px">No staff</div>'}`;
+    }
+    // one small dialog per action: fields + reason (min 5 letters) → RPC with p_store
+    function act(title, fields, fn, args, okMsg, opt = {}) {
+      const d = modal(`<h3>${title}</h3>${opt.note ? `<div class="note i">${opt.note}</div>` : ''}<div class="frm" style="grid-template-columns:minmax(0,1fr)">${fields}
+        <label>Reason (mandatory)<textarea class="f" data-r="rmk" rows="2" maxlength="200"></textarea></label></div><div class="note r" data-r="err" hidden></div>
+        <div class="mx"><button type="button" class="btn s" data-close>Cancel</button><button type="button" class="btn ${opt.danger ? 'r' : ''}" data-r="go">${opt.go || 'Save'}</button></div>`);
+      d.querySelector('[data-r="go"]').addEventListener('click', async (e) => {
+        const er = d.querySelector('[data-r="err"]'), rm = d.querySelector('[data-r="rmk"]').value.trim();
+        if (rm.length < 5) { er.hidden = false; er.textContent = 'Write the reason (at least 5 letters).'; return; }
+        const extra = typeof args === 'function' ? args(d) : args; if (extra === false) return;
+        e.currentTarget.disabled = true;
+        const r = await rpc(fn, { p_token: me.token, p_store: code, ...extra, p_remark: rm });
+        e.currentTarget.disabled = false;
+        if (!r || !r.ok) { er.hidden = false; er.textContent = r && r.error === 'WO_IN_7_DAYS' ? `Already a week off on ${fmtDay(r.near)} (max 1 in 7 days)` : errText(r && r.error); return; }
+        d.close(); toast(okMsg); load(); if (onDone) onDone();
+      });
+      return d;
+    }
+    async function delPunch(a) {
+      const d = act(`🗑️ Delete wrong punch · ${esc(a.name)}`, `<label>Day<select class="f" data-r="day"><option value="${today}">Today · ${esc(fmtDay(today))}</option><option value="${yday}">Yesterday · ${esc(fmtDay(yday))}</option></select></label><div data-r="pl">${spin}</div>`,
+        'store_punch_delete', (x) => { const sel = x.querySelector('[name="pid"]:checked'); if (!sel) { const er = x.querySelector('[data-r="err"]'); er.hidden = false; er.textContent = 'Pick the punch to delete.'; return false; } return { p_punch: Number(sel.value), p_reason: 'AM correction' }; },
+        'Punch deleted', { danger: true, go: 'Delete punch', note: 'Only today and yesterday. The audit-selfie punch and the only punch of a day cannot be deleted. IN / OUT order is fixed automatically.' });
+      const pl = d.querySelector('[data-r="pl"]'), dayS = d.querySelector('[data-r="day"]');
+      const fill = async () => { pl.innerHTML = spin; const r = await rpc('store_punches', { p_token: me.token, p_store: code, p_associate: Number(a.id), p_date: dayS.value });
+        if (!d.isConnected) return; if (!r || !r.ok) { pl.innerHTML = errBox(r); return; }
+        const rows = r.rows || [];
+        pl.innerHTML = rows.length < 2 ? '<div class="note w">Less than 2 punches on this day · nothing to delete.</div>'
+          : `<div class="dlist">${rows.map((p) => `<label class="post"><span><input type="radio" name="pid" value="${p.id}" ${p.photo === 'none' ? '' : 'disabled'}> <b>${esc(p.k)}</b> ${esc(p.t)}${p.src === 'store' ? ' <small>· store phone</small>' : ''}</span>${p.photo !== 'none' ? '<span class="tg info">📷 audit selfie · keep</span>' : ''}</label>`).join('')}</div>`; };
+      dayS.addEventListener('change', fill); fill();
+    }
+    md.addEventListener('input', (e) => { if (e.target.dataset.se === 'q') { S.q = e.target.value; const pos = e.target.selectionStart; paintList(); const f = md.querySelector('[data-se="q"]'); f.focus(); try { f.setSelectionRange(pos, pos); } catch (x) {} } });
+    md.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-se-act]'); if (!b) return;
+      const k = b.dataset.seAct, a = S.rows.find((x) => String(x.id) === b.dataset.id);
+      if (k === 'hk') {
+        const m = Number(md.querySelector('[data-hk="m"]').value), ev = Number(md.querySelector('[data-hk="e"]').value);
+        if (md.querySelector('[data-hk="m"]').value === '' || md.querySelector('[data-hk="e"]').value === '') return toast('Enter Morning and Evening');
+        if (m + ev !== S.hk.total) return toast(`Morning + Evening must be ${S.hk.total}`);
+        b.disabled = true; const r = await rpc('hk_split_set', { p_token: me.token, p_store: code, p_morning: m, p_evening: ev, p_effective: null }); b.disabled = false;
+        if (!r || !r.ok) return toast(r && r.error === 'SUM_MISMATCH' ? `Morning + Evening must be ${r.total}` : errText(r && r.error));
+        toast('HK split saved'); load(); if (onDone) onDone(); return;
+      }
+      if (k === 'act') {
+        const c = b.dataset.c, n = md.querySelector(`[data-act="${CSS.escape(c)}"]`).value;
+        if (n === '' || Number(n) < 0 || Number(n) > 99) return toast('Enter a count 0–99');
+        act(`Actual reporting · ${esc(CATN[c] || c)} → ${esc(n)}`, '', 'actual_set', { p_cat: c, p_n: Number(n) }, 'Actual count saved'); return;
+      }
+      if (!a) return;
+      if (k === 'edit') {
+        const br = S.brands[a.c] || [];
+        act(`✏️ Edit staff · ${esc(a.name)}`, `<label>Name<input class="f" data-f="nm" maxlength="40" value="${esc(a.name)}"></label><label>Vendor<input class="f" data-f="vd" maxlength="60" value="${esc(a.vendor || '')}"></label>
+          ${br.length ? `<label>Brand<select class="f" data-f="br">${br.map((x) => `<option ${x === a.brand ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>` : ''}`,
+          'store_staff_edit', (d) => ({ p_associate: Number(a.id), p_name: d.querySelector('[data-f="nm"]').value.trim(), p_vendor: d.querySelector('[data-f="vd"]').value.trim(), p_brand: d.querySelector('[data-f="br"]') ? d.querySelector('[data-f="br"]').value : null }), 'Staff details saved');
+      } else if (k === 'del') delPunch(a);
+      else if (k === 'bs') act(`⏸️ Break shift ${a.bs ? 'OFF' : 'ON'} · ${esc(a.name)}`, '', 'store_break_shift', { p_associate: Number(a.id), p_on: !a.bs }, a.bs ? 'Break shift OFF' : 'Break shift ON',
+        { note: a.bs ? 'From today normal 2 punches.' : 'From today 4 punches a day (IN · OUT · IN · OUT). Fewer than 4 = Half day.', go: a.bs ? 'Turn OFF' : 'Turn ON' });
+      else if (k === 'wo') {
+        const opts = Array.from({ length: 9 }, (_, i) => addDays(today, i - 1)).map((d) => `<option value="${d}" ${d === today ? 'selected' : ''}>${esc(fmtDay(d))}${d === today ? ' · today' : ''}</option>`).join('');
+        act(`🌙 Week off · ${esc(a.name)}`, `<label>Date<select class="f" data-f="d">${opts}</select></label>`, 'store_week_off', (d) => ({ p_associate: Number(a.id), p_date: d.querySelector('[data-f="d"]').value, p_on: true }), 'Week off marked',
+          { note: 'Max 1 week off in any 7 days. Not on a day with an IN punch.' });
+      } else if (k === 'ph') act(`📱 Change phone link · ${esc(a.name)}`, '', 'store_phone_reset', { p_associate: Number(a.id) }, 'Phone link removed · next punch links the new phone',
+        { note: 'The link is removed now; the next punch from the new phone links it. Punches already done stay.', go: 'Change phone link' });
+    });
+    load();
+  }
+
   /* =====================================================================
      STORE TEAM (AM / ZFM / Admin) · MY STORES (RLPO / HO Dept)
      ===================================================================== */
   function StoreTeamView(root, me) {
     const V = mount(root, { bar: false });
-    const team = ['am', 'zfm', 'admin'].includes(me.role);
+    const team = ['am', 'zfm', 'admin'].includes(me.role), canEdit = ['am', 'admin'].includes(me.role) && !me.view_by;
     const title = me.role === 'am' ? 'My stores & team' : team ? 'Store team' : 'My stores';
     V.el.insertAdjacentHTML('beforeend', `<div class="toolrow"><div><h1 class="pt">${esc(title)}</h1><div class="sub" data-tm="sub"></div></div>
       <span class="ftl"><input class="f" data-tm="q" placeholder="Find store" style="width:180px">${team ? '' : '<button type="button" class="btn sm" data-tm="xls">⬇ Excel</button>'}</span></div>
+      ${['am', 'admin'].includes(me.role) && !me.view_by ? '<div class="note i">✏️ Edit store data: change staff name / vendor, delete a wrong punch, break shift, week off, phone link, HK split and actual count directly. Reason is mandatory; everything shows in Approvals → History as "Direct by AM".</div>' : ''}
       ${team ? '<div class="note">One login per post. People register themselves at first login inside the store. If someone left, mark the post vacant so the new person can register.</div>' : ''}
       <div data-tm="list">${spin}</div>`);
     const list = V.q('[data-tm="list"]');
@@ -928,7 +1073,7 @@
         const stores = data.stores.filter((s) => !q || s.code.includes(q) || String(s.name).toUpperCase().includes(q));
         V.q('[data-tm="sub"]').textContent = `${data.stores.length} store${pl(data.stores.length)} · today ${SHN[shift]} · one login per post`;
         list.innerHTML = `<div class="cols2">${stores.slice(0, 150).map((s) => { const us = data.rows.filter((u) => u.store === s.code), td = today(s.code);
-          return `<div class="card"><div class="hd"><div><h2>${esc(s.code)} · ${esc(s.name)}</h2><div class="sub">${td && td.r.length ? td.r.map((y) => `${esc(cnm(y.c))} ${Math.min(y.p, y.req)}/${y.req}`).join(' · ') : `${us.length}/${POSTS.length} logins`}</div></div>${td && td.q ? heat(td.v) : ''}</div>
+          return `<div class="card"><div class="hd"><div><h2>${esc(s.code)} · ${esc(s.name)}</h2><div class="sub">${td && td.r.length ? td.r.map((y) => `${esc(cnm(y.c))} ${Math.min(y.p, y.req)}/${y.req}`).join(' · ') : `${us.length}/${POSTS.length} logins`}</div></div><span class="ftl">${td && td.q ? heat(td.v) : ''}${canEdit ? `<button type="button" class="btn sm" data-sedit="${esc(s.code)}" data-n="${esc(s.name)}">✏️ Edit store data</button>` : ''}</span></div>
             <div class="dlist">${POSTS.map((p) => { const u = us.find((x) => x.post === p);
               return `<div class="post"><span><b>${esc(p)}</b> · ${u ? `${esc(u.name)} <small style="color:var(--mut)">${esc(u.emp)}${u.last_login ? ' · ' + esc(u.last_login) : ''}</small>` : '<span class="tg grey">Vacant</span>'}</span>
                 ${u ? (data.can_vacate && !me.view_by ? `<button type="button" class="btn s sm" data-vac="${esc(u.emp)}" data-n="${esc(u.name)}" data-p="${esc(p)}">Mark vacant</button>` : '<span class="tg ok">Active</span>') : '<span class="sub">Waiting for registration</span>'}</div>`; }).join('')}</div></div>`; }).join('')
@@ -949,6 +1094,7 @@
           `3PA_My_stores_${todayIST()}.xlsx`, 'Stores');
         return;
       }
+      const se = e.target.closest('[data-sedit]'); if (se) { StoreEdit(me, se.dataset.sedit, se.dataset.n); return; }
       const b = e.target.closest('[data-vac]'); if (!b) return;
       const md = modal(`<h3>Mark ${esc(b.dataset.p)} vacant</h3><div class="sub" style="font-size:13px">${esc(b.dataset.n)} (${esc(b.dataset.vac)}) will be logged out and cannot log in. Their history stays.</div>
         <div class="frm" style="grid-template-columns:minmax(0,1fr);margin-top:10px"><label>Reason (required)<select data-v="why"><option>Left the company</option><option>Transferred to another store</option><option>Wrong post registered</option><option>Other</option></select></label>

@@ -153,10 +153,10 @@ function paintDay() {
       return `<div class="card"><div class="hd"><div><h2>${esc(cn(c))}</h2><div class="sub">${vend ? esc(t('vendor')) + ' ' + esc(vend) : ''}${sec ? ` · ${esc(t('hrSet', { n: sgSet }))} · ${esc(t('statusOnly'))}` : ''}${v.co ? ` · ${esc(t('compoffShort'))} ${v.co}` : ''}${act != null ? ` · ${esc(L('Reporting', 'रिपोर्टिंग'))} <b>${act}</b>${xs ? ` <span class="tg ${xs > 0 ? 'amb' : 'red'}">${xs > 0 ? '+' : ''}${xs}</span>` : ''}` : ''}</div></div><span class="tg ${tg(v.p, v.req)}">${v.p} / ${v.req}</span></div>
         ${v.brands.length ? `<div class="brs">${v.brands.map((s) => `<span class="tg ${tg(s.p, s.req)}">${esc(s.brand)} ${s.p}/${s.req}</span>`).join('')}</div>` : ''}
         <div class="dlist">${sec
-          ? ppl.map((g) => `<div class="post"><b>${esc(g.name)}</b><span class="acts">${SG_TAG(g.st)}${past && g.st === 'MP' ? `<button class="btn s sm" data-a="sgreq" data-id="${g.id}">${esc(t('misPunchReq'))}</button>` : ''}${bsTag(g)}${r.mgr ? moreBtn(g) : ''}</span></div>`).join('')
+          ? ppl.map((g) => `<div class="post"><b>${esc(g.name)}</b><span class="acts">${SG_TAG(g.st)}${past && g.st === 'MP' ? `<button class="btn s sm" data-a="sgreq" data-id="${g.id}">${esc(t('misPunchReq'))}</button>` : ''}${bsTag(g)}${phBtn(g)}${r.mgr ? moreBtn(g) : ''}</span></div>`).join('')
           : ppl.map((a) => `<div class="post"><span><b>${esc(a.name)}</b>${a.brand ? ` <small>${esc(a.brand)}</small>` : ''}<br><small>IN ${esc(a.first_in || '—')}${a.last_out ? ' · OUT ' + esc(a.last_out) : a.out_done ? ' · OUT ✓' : ' · ' + esc(t('stillIn'))}${a.hours ? ' · ' + a.hours + ' h' : ''}</small>${(a.src || []).length ? `<br>${a.src.map((p) => `<small style="color:var(--mut)">${esc(p.k)}</small> ${punchSrc(p, true)}`).join(' ')}` : a.via_mod ? ' · ' + esc(t('punchedByStore')) : ''}</span>
               <span class="acts">${a.photo === 'done' ? `${a.live === 'pass' ? `<span class="tg ok">${esc(t('liveOk'))}</span> ` : ''}<button class="btn ghost sm" style="padding:2px 6px" title="View selfie" data-selfie="${esc(a.id)}|${esc(date)}">📷</button>` : a.photo === 'pending' ? '<span class="tg amb">📷?</span>' : ''}
-              ${bsTag(a)}${r.mgr ? moreBtn(a) : editTypes.includes('staff') ? `<button class="btn s sm" data-a="staff" data-id="${a.id}" title="${esc(t('staffReq'))}" aria-label="${esc(t('staffReq'))}">✎</button>` : ''}</span></div>`).join('')}
+              ${bsTag(a)}${phBtn(a)}${r.mgr ? moreBtn(a) : editTypes.includes('staff') ? `<button class="btn s sm" data-a="staff" data-id="${a.id}" title="${esc(t('staffReq'))}" aria-label="${esc(t('staffReq'))}">✎</button>` : ''}</span></div>`).join('')}
           ${miss ? `<div class="post miss"><b>${esc(t(sec ? 'notOnDuty' : 'notPunchedN', { n: miss }))}</b>${!sec && !past ? `<button class="btn sm" data-a="go" data-to="pn">${esc(t('punchForStaffT'))}</button>` : ''}</div>` : ''}
           ${!ppl.length && !miss ? '<div class="sub">—</div>' : ''}</div></div>`;
     }).join('') || `<div class="card"><div class="empty">—</div></div>`}</div>
@@ -200,6 +200,7 @@ function renderPunch() {
     <div class="card"><h2>${esc(t('byStoreToday'))}</h2><div class="dlist" id="pnMod"><div class="spin"></div></div></div>`;
   loadRoster(); loadModToday();
 }
+let roster = [];
 async function loadRoster() {
   if (!pnCat) { $('#pnRoster').innerHTML = `<div class="sub">${esc(t('noneYet'))}</div>`; return; }
   const c0 = pnCat, r = await rpc('store_roster', { p_token: me.token, p_cat: pnCat });
@@ -207,8 +208,9 @@ async function loadRoster() {
   if (!r || !r.ok) { $('#pnRoster').innerHTML = `<div class="note r">${esc(err(r && r.error))}</div>`; return; }
   const sec = pnCat === 'SEC';
   const rows = r.rows.slice().sort((a, b) => (b.last_kind === 'IN') - (a.last_kind === 'IN') || a.name.localeCompare(b.name));
+  roster = rows.map((a) => ({ ...a, c: a.c || pnCat }));
   $('#pnRoster').innerHTML = rows.map((a) => `<div class="post"><span><b>${esc(a.name)}</b> <small>${esc(a.code)}${a.brand ? ' · ' + esc(a.brand) : ''}</small><br><small>${a.last_kind ? (sec ? esc(t('lastPunch')) + ' ' + esc(a.last_kind) : esc(t('lastPunch')) + ' ' + esc(a.last_kind) + ' ' + esc(a.last_time || '')) : esc(t('notToday'))}</small></span>
-    ${a.last_kind === 'IN' ? '<span class="tg ok">IN</span>' : a.last_kind === 'OUT' ? '<span class="tg grey">OUT</span>' : '<span class="tg grey">—</span>'}</div>`).join('') || `<div class="sub">${esc(t('noneYet'))}</div>`;
+    <span class="acts">${a.last_kind === 'IN' ? '<span class="tg ok">IN</span>' : a.last_kind === 'OUT' ? '<span class="tg grey">OUT</span>' : '<span class="tg grey">—</span>'}${phBtn(a)}</span></div>`).join('') || `<div class="sub">${esc(t('noneYet'))}</div>`;
 }
 async function loadModToday() {
   const r = await rpc('dash_store', { p_token: me.token, p_store: me.store_code, p_date: todayIST(), p_shift: 'B' });
@@ -260,6 +262,7 @@ async function hkSave() {
   $('#hkSave').disabled = true;
   const r = await rpc('hk_split_set', { p_token: me.token, p_morning: m, p_evening: e, p_effective: d });
   if (!r || !r.ok) { $('#hkSave').disabled = false; $('#hkErr').hidden = false; $('#hkErr').textContent = r && r.error === 'SUM_MISMATCH' ? t('sumMismatch', { t: r.total }) : err(r && r.error); return; }
+  try { sessionStorage.removeItem('hkdot_' + me.store_code); } catch (e) {}
   toast(t('hkSaved')); day = null; renderHk();
 }
 
@@ -401,6 +404,7 @@ function quickRequest(kind, a) {
 const L = (en, hi) => (lang() === 'hi' ? hi : en);
 const addDaysY = (d, n) => ymd(new Date(parseYmd(d).getTime() + n * 864e5));
 const bsTag = (a) => (a.bs ? ` <span class="tg info">${esc(L('Break shift', 'ब्रेक शिफ्ट'))}${a.c !== 'SEC' && a.np != null ? ' · ' + a.np + '/4' : ''}</span>` : '');
+const phBtn = (a) => (a.phone === false ? '' : `<button class="btn s sm" data-a="ph" data-id="${a.id}" title="${esc(L('Change phone link', 'फ़ोन लिंक बदलें'))}" style="padding:4px 8px">📱 ${esc(L('Change phone', 'फ़ोन बदलें'))}</button>`);
 const moreBtn = (a) => `<button class="btn s sm" data-a="more" data-id="${a.id}" title="${esc(L('More', 'और'))}" aria-label="${esc(L('More actions', 'और विकल्प'))}" style="padding:4px 10px;font-size:16px;line-height:1">⋮</button>`;
 const rmkField = (req) => `<label class="lbl" style="font-size:12px;color:var(--mut);display:block;margin-top:8px">${esc(L(req ? 'Remark (mandatory)' : 'Remark (optional)', req ? 'रिमार्क (ज़रूरी)' : 'रिमार्क (ज़रूरी नहीं)'))}<textarea class="f" name="rmk" rows="2" maxlength="200" style="width:100%"></textarea></label>`;
 const directNote = () => `<p class="mini" style="margin:6px 0 0">${esc(L('No approval needed. Saved with your name, old → new, visible to AM / Admin.', 'अप्रूवल की ज़रूरत नहीं। आपके नाम के साथ सेव होगा (पुराना → नया), AM / Admin देख सकते हैं।'))}</p>`;
@@ -412,6 +416,7 @@ async function directCall(md, btn, fn, args, okMsg) {
   btn.disabled = false;
   if (!r || !r.ok) { e.hidden = false; e.textContent = errText(r && r.error); return; }
   md.close(); toast(okMsg); day = null; $('#tdBody') && ($('#tdBody').innerHTML = '<div class="spin"></div>'); loadDay(); loadCr();
+  if ($('#pnRoster')) loadRoster();
 }
 function moreMenu(a) {
   const past2 = date < addDaysY(todayIST(), -1);
@@ -419,7 +424,7 @@ function moreMenu(a) {
     !past2 && a.np !== 0 && a.c ? ['del', '🗑️', L('Delete duplicate punch', 'डुप्लिकेट पंच डिलीट करें')] : null,
     ['bs', '⏸️', a.bs ? L('Break shift: turn OFF', 'ब्रेक शिफ्ट: बंद करें') : L('Break shift: turn ON (4 punches)', 'ब्रेक शिफ्ट: चालू करें (4 पंच)')],
     ['wo', '🌙', L('Mark week off', 'वीक ऑफ लगाएं')],
-    ['ph', '📱', L('Reset phone link (AM approval)', 'फ़ोन लिंक रीसेट (AM अप्रूवल)')]].filter(Boolean);
+    ['ph', '📱', L('Change phone link', 'फ़ोन लिंक बदलें')]].filter(Boolean);
   const md = modal(`<h3>${esc(a.name)} <small style="font-weight:400;color:var(--mut)">· ${esc(cn(a.c))}${a.brand ? ' · ' + esc(a.brand) : ''}</small></h3>
     <div class="dlist">${items.map(([k, ic, l]) => `<button type="button" class="btn s" data-m="${k}" style="justify-content:flex-start;width:100%;text-align:left">${ic} ${esc(l)}</button>`).join('')}</div>
     <div class="mx"><button type="button" class="btn s" data-close>✕</button></div>`);
@@ -471,15 +476,13 @@ function bsDialog(a) {
   md.querySelector('[name="rmk"]').dataset.req = '1';
   md.querySelector('[data-ok]').addEventListener('click', (e) => directCall(md, e.currentTarget, 'store_break_shift', { p_associate: Number(a.id), p_on: on }, on ? L('Break shift ON', 'ब्रेक शिफ्ट चालू') : L('Break shift OFF', 'ब्रेक शिफ्ट बंद')));
 }
-function phDialog(a) {
-  const md = modal(`<h3>📱 ${esc(L('Reset phone link', 'फ़ोन लिंक रीसेट'))} · ${esc(a.name)}</h3>
-    <div class="note i">${esc(L('Use when the person punched from someone else’s phone, or changed phone. After AM / Admin approves, the next punch from the new phone links it. Punches already done stay.', 'जब किसी ने दूसरे के फ़ोन से पंच किया हो या फ़ोन बदला हो। AM / Admin के अप्रूव करने के बाद नए फ़ोन से अगला पंच उसे जोड़ देगा। पुराने पंच वैसे ही रहेंगे।'))}</div>
-    <label class="lbl" style="font-size:12px;color:var(--mut);display:block;margin-top:8px">${esc(t('reasonReq'))}<textarea class="f" name="why" rows="2" maxlength="300" style="width:100%" placeholder="${esc(L('e.g. Punched IN from colleague’s phone, own phone now', 'जैसे: साथी के फ़ोन से IN किया, अब अपना फ़ोन'))}"></textarea></label>
-    <div class="note r" data-e hidden></div>
-    <div class="mx"><button type="button" class="btn s" data-close>✕</button><button type="button" class="btn" data-ok>${esc(t('sendToAm'))}</button></div>`);
-  md.querySelector('[data-ok]').addEventListener('click', async (e) => {
-    if (await sendRequest('phone_reset', a.id, null, {}, md.querySelector('[name="why"]').value, md.querySelector('[data-e]'), e.currentTarget)) md.close();
-  });
+function phDialog(a) {   // v5.7: direct (no AM approval), reason mandatory, logged
+  const md = modal(`<h3>📱 ${esc(L('Change phone link', 'फ़ोन लिंक बदलें'))} · ${esc(a.name)}</h3>
+    <div class="note i">${esc(L('Use when the person changed phone or punched from someone else’s phone. The link is removed now; the next punch from the new phone links it. Punches already done stay.', 'जब फ़ोन बदला हो या किसी और के फ़ोन से पंच हुआ हो। लिंक अभी हटेगा; नए फ़ोन से अगला पंच उसे जोड़ देगा। पुराने पंच वैसे ही रहेंगे।'))}</div>
+    ${rmkField(true)}${directNote()}<div class="note r" data-e hidden></div>
+    <div class="mx"><button type="button" class="btn s" data-close>✕</button><button type="button" class="btn" data-ok>${esc(L('Change phone link', 'फ़ोन लिंक बदलें'))}</button></div>`);
+  md.querySelector('[name="rmk"]').dataset.req = '1';
+  md.querySelector('[data-ok]').addEventListener('click', (e) => directCall(md, e.currentTarget, 'store_phone_reset', { p_associate: Number(a.id) }, L('Phone link removed · next punch links the new phone', 'फ़ोन लिंक हटा · अगला पंच नया फ़ोन जोड़ेगा')));
 }
 function woDialog(a) {
   const today = todayIST(), opts = [];
@@ -539,6 +542,7 @@ function wire() {
     else if (a === 'staff' || a === 'compoff') { const x = find(b.dataset.id); if (x) quickRequest(a, x); }
     else if (a === 'sgreq') { const x = find(b.dataset.id); if (x) quickRequest('sg_mispunch', x); }
     else if (a === 'more') { const x = find(b.dataset.id); if (x) moreMenu(x); }
+    else if (a === 'ph') { const x = find(b.dataset.id) || roster.find((y) => String(y.id) === b.dataset.id); if (x) phDialog(x); }
     else if (a === 'wo') { const x = find(b.dataset.id); if (x) woDialog(x); }
     else if (a === 'actsave') actSave(b);
     else if (a === 'pncat') { pnCat = b.dataset.c; $$('#pnCats .pill').forEach((p) => p.classList.toggle('on', p === b)); $('#pnRoster').innerHTML = '<div class="spin"></div>'; loadRoster(); }

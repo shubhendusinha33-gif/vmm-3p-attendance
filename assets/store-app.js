@@ -73,7 +73,11 @@ function storeShell(root, me, active, o = {}) {
       if (id !== 'stm') location.href = 'store.html#' + id;
     } });
   if (o.onLang !== false) sh.menu.appendChild(langToggle(() => o.onLang && o.onLang()));
-  if (o.checkHk !== false) rpc('hk_split_get', { p_token: me.token }).then((r) => { if (r && r.ok) sh.setDot('hks', r.has_hk && !r.set); });
+  if (o.checkHk !== false) {   // v5.7: one check per 15 min per store (was every page open)
+    const k = 'hkdot_' + me.store_code; let c = null; try { c = JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) {}
+    if (c && Date.now() - c.t < 15 * 60000) sh.setDot('hks', c.on);
+    else rpc('hk_split_get', { p_token: me.token }).then((r) => { if (r && r.ok) { const on = !!(r.has_hk && !r.set); sh.setDot('hks', on); try { sessionStorage.setItem(k, JSON.stringify({ t: Date.now(), on })); } catch (e) {} } });
+  }
   return sh;
 }
 

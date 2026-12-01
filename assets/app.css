@@ -482,3 +482,10 @@ button.pie{font:inherit;cursor:pointer}
   body{background:#fff}
   .a4{box-shadow:none}
 }
+
+/* v5.7: phone app tabs on top, header + tabs stay pinned while scrolling */
+.mstick{position:sticky;top:0;z-index:20;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.mstick .mhd{position:static}
+.mstick .mtab{position:static;border-top:0;border-bottom:1px solid var(--line);padding:3px 2px}
+.mstick .mtab button{padding:5px 0;font-size:11px}.mstick .mtab svg{width:20px;height:20px}
+.mapp .wrap{padding-bottom:24px}

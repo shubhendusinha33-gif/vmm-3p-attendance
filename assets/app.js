@@ -379,27 +379,35 @@ async function xlsxAny() {
   return xlsxStyled();
 }
 async function downloadXlsx(rows, name, sheet = 'Sheet1') {
-  rows = rows || [];
-  if (!rows.length) { toast(t('nothingExport')); return false; }
+  return downloadXlsxBook([[sheet, rows]], name);
+}
+// v5.7: several tabs in one file · sheets = [[tabName, rows[]], ...] (empty tabs are skipped)
+async function downloadXlsxBook(sheets, name) {
+  sheets = (sheets || []).filter((x) => x && x[1] && x[1].length);
+  if (!sheets.length) { toast(t('nothingExport')); return false; }
   let X;
   try { X = await xlsxStyled(); } catch (e) { toast(t('xlsxFail')); return false; }
-  const head = [];
-  rows.forEach((r) => Object.keys(r).forEach((k) => { if (!head.includes(k)) head.push(k); }));
-  const aoa = [head, ...rows.map((r) => head.map((k) => (r[k] === null || r[k] === undefined ? '' : r[k])))];
-  const ws = X.utils.aoa_to_sheet(aoa);
-  const bd = { style: 'thin', color: { rgb: 'A6A6A6' } }, border = { top: bd, bottom: bd, left: bd, right: bd };
-  aoa.forEach((r, ri) => r.forEach((v, ci) => {
-    const ref = X.utils.encode_cell({ r: ri, c: ci });
-    if (!ws[ref]) ws[ref] = { t: 's', v: '' };
-    ws[ref].s = ri === 0
-      ? { font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } }, border, fill: { patternType: 'solid', fgColor: { rgb: '334155' } }, alignment: { vertical: 'center', horizontal: 'left' } }
-      : { font: { name: 'Calibri', sz: 10 }, border, alignment: { vertical: 'center', horizontal: typeof v === 'number' ? 'right' : 'left' } };
-  }));
-  const len = (v) => Math.max(...String(v ?? '').split('\n').map((s) => s.length));
-  ws['!cols'] = head.map((_, ci) => ({ wch: Math.min(60, Math.max(4, ...aoa.map((r) => len(r[ci]))) + 2) }));
-  ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: head.length - 1 } }) };
   const wb = X.utils.book_new();
-  X.utils.book_append_sheet(wb, ws, String(sheet || 'Sheet1').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+  sheets.forEach(([sheet, rows]) => {
+    const head = [];
+    rows.forEach((r) => Object.keys(r).forEach((k) => { if (!head.includes(k)) head.push(k); }));
+    const aoa = [head, ...rows.map((r) => head.map((k) => (r[k] === null || r[k] === undefined ? '' : r[k])))];
+    const ws = X.utils.aoa_to_sheet(aoa);
+    const bd = { style: 'thin', color: { rgb: 'A6A6A6' } }, border = { top: bd, bottom: bd, left: bd, right: bd };
+    aoa.forEach((r, ri) => r.forEach((v, ci) => {
+      const ref = X.utils.encode_cell({ r: ri, c: ci });
+      if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+      const neg = ri > 0 && typeof v === 'number' && v < 0 && /gap/i.test(head[ci]);
+      ws[ref].s = ri === 0
+        ? { font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } }, border, fill: { patternType: 'solid', fgColor: { rgb: '334155' } }, alignment: { vertical: 'center', horizontal: 'left', wrapText: true } }
+        : { font: neg ? { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'C00000' } } : { name: 'Calibri', sz: 10 }, border, alignment: { vertical: 'center', horizontal: typeof v === 'number' ? 'right' : 'left' } };
+    }));
+    const len = (v) => Math.max(...String(v ?? '').split('\n').map((s) => s.length));
+    ws['!cols'] = head.map((_, ci) => ({ wch: Math.min(60, Math.max(4, ...aoa.slice(1).map((r) => len(r[ci])), Math.min(len(head[ci]), 14)) + 2) }));
+    ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: head.length - 1 } }) };
+    ws['!freeze'] = { xSplit: 0, ySplit: 1 }; ws['!views'] = [{ state: 'frozen', ySplit: 1 }];
+    X.utils.book_append_sheet(wb, ws, String(sheet || 'Sheet1').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31));
+  });
   X.writeFile(wb, /\.xlsx$/i.test(name) ? name : name + '.xlsx');
   return true;
 }
@@ -885,11 +893,11 @@ function mobileShell(root, o = {}) {
   const tabs = o.tabs || [];
   const head = o.head || `${me.store_code || ''}${me.store_name ? ' · ' + me.store_name : ''}` || me.name || '';
   const sub = o.sub || `${me.post || roleLabel(me.role)} ${me.name || ''}`.trim();
-  root.innerHTML = `<div class="mapp"><header class="mhd noprint"><div class="mt"><b>${esc(head)}</b><small>${esc(sub)} · <span data-sh-title>${esc(o.title || '')}</span></small></div>
+  root.innerHTML = `<div class="mapp"><div class="mstick noprint"><header class="mhd noprint"><div class="mt"><b>${esc(head)}</b><small>${esc(sub)} · <span data-sh-title>${esc(o.title || '')}</span></small></div>
     <button type="button" data-sh="menu" aria-label="${esc(t('menu'))}" aria-expanded="false">☰</button></header>
+    <nav class="mtab noprint" style="--tabs:${tabs.length || 1}">${tabs.map(([id, l, ic, dot]) => `<button type="button" data-nav="${esc(id)}" class="${id === active ? 'on' : ''}">${icon(ic || id)}<span>${esc(l)}</span>${dot ? '<i class="mdot"></i>' : ''}</button>`).join('')}</nav></div>
     <div class="mmenu noprint" hidden><select data-sh="theme" aria-label="${esc(t('theme'))}">${Theme.options()}</select><button type="button" class="btn ghost sm" data-sh="dark"></button><button type="button" class="btn ghost sm" data-sh="pin">${esc(t('changePin'))}</button><button type="button" class="btn ghost sm" data-sh="out">${esc(t('logout'))}</button></div>
-    <div class="bar noprint" hidden></div><div class="wrap mob"></div><p class="foot noprint">${credit()}</p>
-    <nav class="mtab noprint" style="--tabs:${tabs.length || 1}">${tabs.map(([id, l, ic, dot]) => `<button type="button" data-nav="${esc(id)}" class="${id === active ? 'on' : ''}">${icon(ic || id)}<span>${esc(l)}</span>${dot ? '<i class="mdot"></i>' : ''}</button>`).join('')}</nav></div>`;
+    <div class="bar noprint" hidden></div><div class="wrap mob"></div><p class="foot noprint">${credit()}</p></div>`;   // v5.7: tabs on top (under the header)
   const app = root.querySelector('.mapp'), menu = app.querySelector('.mmenu'), mb = app.querySelector('[data-sh="menu"]');
   const api = {
     app, header: app.querySelector('.mhd'), wrap: app.querySelector('.wrap'), bar: app.querySelector('.bar'), menu,
@@ -959,7 +967,7 @@ const Live = {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(clear, 1500); });
     // a click anywhere unlocks audio on browsers that block sound before the first tap
     document.addEventListener('click', () => { try { this._ctx = this._ctx || new (window.AudioContext || window.webkitAudioContext)(); this._ctx.resume(); } catch (e) {} }, { once: true, capture: true });
-    this._poll(); this.timer = setInterval(() => this._poll(), opts.every || 15000);
+    this._poll(); this.timer = setInterval(() => { if (!document.hidden) this._poll(); }, opts.every || 30000);   // v5.7: 30 s, never while the tab is hidden
   },
   async _poll() {
     const r = await rpc('punch_feed', { p_token: this.me.token, p_since: this.last, p_limit: 20 });
