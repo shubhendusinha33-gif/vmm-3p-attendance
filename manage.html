@@ -27,9 +27,9 @@
 
   // nav: [id, label, icon]
   const nav = [['ld', 'Live Dashboard', 'ld']];
-  if (r === 'am') nav.push(['ap', 'Approvals', 'ap'], ['man', 'SG manual present', 'pn'], ['tm', 'My stores & team', 'tm']);
+  if (r === 'am') nav.push(['ap', 'Approvals', 'ap'], ['nf', 'Not followed', 'ap'], ['man', 'SG manual present', 'pn'], ['tm', 'My stores & team', 'tm']);
   if (r === 'rlpo') nav.push(['ap', 'SG approvals', 'ap'], ['man', 'Manual present', 'pn'], ['tm', 'My stores', 'st']);
-  if (r === 'zfm') nav.push(['tm', 'Store team', 'tm'], ['us', 'Users & PIN', 'us']);
+  if (r === 'zfm') nav.push(['nf', 'Not followed', 'ap'], ['tm', 'Store team', 'tm'], ['us', 'Users & PIN', 'us']);
   nav.push(['rt', 'Staff rating ★', 'tm'], ['ch', 'Churn', 'ch'], ['stm', 'Statements', 'stm']);
   const ids = nav.map((x) => x[0]);
   const label = (id) => (nav.find((x) => x[0] === id) || [])[1] || '';
@@ -50,6 +50,7 @@
     if (id === 'ld') LiveDash(w, me);
     else if (id === 'ap') ApprovalsView(w, me, { onCount: (k) => S.setBadge('ap', k) });
     else if (id === 'man') RlpoManualView(w, me);
+    else if (id === 'nf') NotFollowedView(w, me);
     else if (id === 'tm') StoreTeamView(w, me);
     else if (id === 'rt') RatingView(w, me, { onCount: (k) => S.setBadge('rt', k) });
     else if (id === 'ch') ChurnView(w, me);

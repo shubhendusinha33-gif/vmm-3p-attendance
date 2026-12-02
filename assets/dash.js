@@ -246,7 +246,7 @@
       if (S.lock) S.cat = S.lock; else if (S.cat && !hasCat(S.cat)) { S.cat = ''; S.sub = ''; }
       fillSelects(); paint();
       if (S.store) storeDetail(S.store, false);
-      loadBrands(); loadRt();
+      loadBrands(); loadRt(); loadIo(seq);
       // "vs yesterday": light totals only (dash_ytot); same checkpoint, or now when live today
       const yUpto = S.upto || (r.date === r.today ? r.now : null), yd = addDays(r.date, -1);
       cached(`y|${yd}|${shift}|${yUpto || ''}`, r.date, () => rpc('dash_ytot', { p_token: me.token, p_date: yd, p_shift: shift, p_upto: yUpto })
@@ -381,6 +381,42 @@
     }
     const donut = (v, c, size = 84) => { const R = 30, C = 2 * Math.PI * R, L = C * Math.min(v, 100) / 100;
       return `<svg width="${size}" height="${size}" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="${R}" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="43" cy="43" r="${R}" fill="none" stroke="${c}" stroke-width="11" stroke-dasharray="${L} ${C}" transform="rotate(-90 43 43)" stroke-linecap="round"/><text x="43" y="48" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">${v}%</text></svg>`; };
+    // v5.8: IN / OUT cards (replace the colour legend) · data: dash_inout, filtered like everything else (scope + dept)
+    function loadIo(seq) {
+      const date = S.date, shift = S.shift;
+      cached(`io|${date}|${shift}`, date, () => rpc('dash_inout', { p_token: me.token, p_date: date, p_shift: shift })).then((r) => {
+        if (seq !== S.seq || !V.alive()) return;
+        S.io = r && r.ok ? r : false; const el = V.q('[data-io]'); if (el) el.innerHTML = ioHtml();
+      });
+    }
+    function ioSum() {
+      const io = S.io; if (!io || !S.d) return null;
+      const set = cx().set, inn = new Map(); let i = 0, o = 0, no = 0, sec = 0;
+      io.rows.forEach(([st, c, a, b, n]) => { if (!set.has(st) || !catOk(c)) return; i += a; o += b; no += n; if (c === 'SEC') sec += n; inn.set(st + '|' + c, a); });
+      let req = 0, nc = 0; cx().raw.forEach((x) => { if (!catOk(x.c)) return; req += x.req; nc += Math.max(x.req - (inn.get(x.s + '|' + x.c) || 0), 0); });
+      return { i, o, no, sec, req, nc, staff: io.staff.filter((x) => set.has(x[0]) && catOk(x[1])) };
+    }
+    function ioHtml() {
+      if (S.io === false) return '';
+      const g = ioSum(); if (!g) return '<div class="hint" style="margin-top:10px">Loading IN / OUT…</div>';
+      const live = S.io.live, card = (lab, v, sub, cls, act) => `<${act ? `button type="button" data-x="${act}"` : 'div'} class="iocard ${cls}"><small>${lab}</small><b>${fmt(v)}</b><small>${sub}</small></${act ? 'button' : 'div'}>`;
+      return `<div class="iorow">${card('Punched IN', g.i, `of ${fmt(g.req)} required`, '', '')}${card('Punched OUT', g.o, g.i ? `${pct(g.o, g.i)}% of IN` : '—', '', '')}
+        ${card('IN, no OUT', g.no, g.no ? `${g.sec ? `Security ${fmt(g.sec)} ${live ? 'will' : ''} count absent · ` : ''}tap for list` : live ? 'shifts not over yet' : 'all punched OUT', g.no ? 'bad' : 'good', g.no ? 'noout' : '')}
+        ${card('Not come', g.nc, 'required, no IN', g.nc ? 'warn' : 'good', '')}</div>
+        ${live ? '<div class="hint" style="margin-top:4px">Live: "IN, no OUT" counts only shifts already over (morning from 4 PM, evening from 11 PM).</div>' : ''}`;
+    }
+    function noOutList() {
+      const g = ioSum(); if (!g) return;
+      const st = new Map(cx().stores.map((x) => [x.code, x]));
+      const rows = g.staff.map(([sc, c, nm, code, t, sh]) => { const x = st.get(sc) || {}; return { ZFM: x.zfm_name || x.zfm || '', AM: x.am_name || x.am || '', Store: sc, 'Store name': x.name || '', Dept: cname(c), Name: nm, Code: code || '', 'IN time': t || '', Shift: sh === 'E' ? 'Evening' : 'Morning' }; })
+        .sort((a, b) => a.ZFM.localeCompare(b.ZFM) || a.AM.localeCompare(b.AM) || a.Store.localeCompare(b.Store) || a.Name.localeCompare(b.Name));
+      const md = modal(`<div class="hd"><div><h3 style="margin:0">IN, no OUT · ${esc(fmtDay(S.date))}</h3><div class="sub">${rows.length} staff punched IN but not OUT${S.cat ? ' · ' + esc(cname(S.cat)) : ''}. Security: counts absent until RLPO / AM decides.</div></div>
+        <span class="ftl"><button type="button" class="btn sm" data-nx="xls">⬇ Excel</button><button type="button" class="btn s sm" data-close>✕</button></span></div>
+        <div class="tw" style="max-height:60vh;overflow:auto;margin-top:8px"><table><thead><tr><th class="l">AM</th><th class="l">Store</th><th class="l">Dept</th><th class="l">Name</th><th>IN</th><th class="l">Shift</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td class="l">${esc(r.AM)}</td><td class="l">${esc(r.Store)} · ${esc(r['Store name'])}</td><td class="l">${esc(r.Dept)}</td><td class="l"><b>${esc(r.Name)}</b> <small>${esc(r.Code)}</small></td><td>${esc(r['IN time'])}</td><td class="l">${esc(r.Shift)}</td></tr>`).join('')}</tbody></table></div>`);
+      md.style.maxWidth = '900px'; md.style.width = '100%';
+      md.querySelector('[data-nx="xls"]').addEventListener('click', () => downloadXlsx(rows, `3PA_IN_no_OUT_${S.date}.xlsx`, 'IN no OUT'));
+    }
     // v5.7: Security P / H / P* / MP / A for the stores in view (server sends one row per store → same numbers in every view)
     function sgSum() {
       const d = S.d, set = cx().set, o = { P: 0, H: 0, Pstar: 0, MP: 0, A: 0 };
@@ -417,7 +453,7 @@
       V.q('[data-ld="lad"]').innerHTML = `<div class="dnz">${sums.map((x) => `<button type="button" class="dn ${S.cat === x.c.id ? 'on' : ''}" data-cat="${S.lock ? esc(x.c.id) : S.cat === x.c.id ? '' : esc(x.c.id)}" title="${esc(catName(x.c))}: ${fmt(x.p)} of ${fmt(x.q)}">
           ${x.q ? donut(x.v, col(x.v)) : donut(0, 'var(--track)')}<b>${esc(catName(x.c))}</b><small>${x.q ? `${fmt(x.p)} / ${fmt(x.q)}${x.q > x.p ? ` · <b style="color:var(--red)">gap ${fmt(x.q - x.p)}</b>` : ''}` : 'Not required'}</small>${x.c.id === 'SEC' && x.q ? `<small><span class="tg ${S.d.sg_final ? 'amb' : 'info'}" style="font-size:10.5px">${S.d.sg_final ? 'Final · hours rule' : 'Live · punched IN'}</span></small>` : ''}${x.c.id === 'HK' && x.q && S.shift !== 'B' ? `<small style="color:var(--mut)">as per store M/E split</small>` : ''}${x.z ? `<small style="color:var(--red)">${x.z} store${pl(x.z)} with 0</small>` : ''}</button>`).join('')}</div>
         ${bx}
-        <div class="leg"><span><i style="background:var(--ok)"></i>90%+</span><span><i style="background:var(--amb)"></i>70–90%</span><span><i style="background:var(--red)"></i>Below 70%</span></div>${sg}`;
+        <div data-io>${ioHtml()}</div>${sg}`;
     }
     const sortSeg = () => `<div class="seg" title="Sort by %"><button type="button" data-sort="hi" class="${S.sort === 'hi' ? 'on' : ''}">▼ High % first</button><button type="button" data-sort="lo" class="${S.sort === 'lo' ? 'on' : ''}">▲ Low % first</button><button type="button" data-sort="az" class="${S.sort === 'az' ? 'on' : ''}" title="ZFM / AM / store name A–Z">A–Z name</button></div>`;
     const CAP = 150;
@@ -596,6 +632,7 @@
       const t = e.target.closest('[data-cat],[data-sh],[data-cp],[data-al],[data-vw],[data-bc],[data-clr],[data-day],[data-x],tr.click');
       if (!t || !S.d) return;
       const D = t.dataset;
+      if (D.x === 'noout') { noOutList(); return; }
       if (D.cat != null) { setCat(D.cat); return; }
       if (D.sh) { if (S.shift !== D.sh) { S.shift = D.sh; load(); } return; }
       if (D.cp != null) { if (t.disabled) return; S.upto = D.cp; load({ ov: 1 }); return; }
@@ -966,11 +1003,11 @@
         <div class="tw"><table><thead><tr><th class="l">Name</th><th class="l">Code</th><th class="l">${c === 'HK' || c === 'SEC' ? 'Vendor' : 'Brand · vendor'}</th><th class="l">Phone</th><th class="l">Actions</th></tr></thead><tbody>
         ${groups[c].map((a) => `<tr><td class="l"><b>${esc(a.name)}</b>${a.bs ? ' <span class="tg info">Break shift</span>' : ''}</td><td class="l">${esc(a.code || '')}</td><td class="l">${esc([a.brand, a.vendor].filter(Boolean).join(' · ') || '—')}</td>
           <td class="l">${a.phone ? '<span class="tg ok">Linked</span>' : '<span class="tg grey">Not linked</span>'}</td>
-          <td class="l" style="white-space:nowrap"><button type="button" class="btn s sm" data-se-act="edit" data-id="${a.id}" title="Edit name / vendor / brand">✏️</button>
-            <button type="button" class="btn s sm" data-se-act="del" data-id="${a.id}" title="Delete wrong punch (today / yesterday)">🗑️</button>
-            <button type="button" class="btn s sm" data-se-act="bs" data-id="${a.id}" title="Break shift ${a.bs ? 'OFF' : 'ON'}">⏸️</button>
-            <button type="button" class="btn s sm" data-se-act="wo" data-id="${a.id}" title="Week off">🌙</button>
-            ${a.phone ? `<button type="button" class="btn s sm" data-se-act="ph" data-id="${a.id}" title="Change phone link">📱</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="sub" style="margin-top:8px">No staff</div>'}`;
+          <td class="l" style="white-space:nowrap"><button type="button" class="btn s sm" data-se-act="edit" data-id="${a.id}" title="Edit name / vendor / brand">✏️ Edit</button>
+            <button type="button" class="btn s sm" data-se-act="del" data-id="${a.id}" title="Delete wrong punch (today / yesterday)">🗑️ Delete punch</button>
+            <button type="button" class="btn s sm" data-se-act="bs" data-id="${a.id}" title="Break shift ${a.bs ? 'OFF' : 'ON'}">⏸️ Break</button>
+            <button type="button" class="btn s sm" data-se-act="wo" data-id="${a.id}" title="Week off">🌙 Week off</button>
+            ${a.phone ? `<button type="button" class="btn s sm" data-se-act="ph" data-id="${a.id}" title="Change phone link">📱 Phone</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="sub" style="margin-top:8px">No staff</div>'}`;
     }
     // one small dialog per action: fields + reason (min 5 letters) → RPC with p_store
     function act(title, fields, fn, args, okMsg, opt = {}) {
@@ -1364,5 +1401,83 @@
     return S;
   }
 
-  Object.assign(window, { LiveDash, RatingView, ratingPendingCount, ApprovalsView, RlpoManualView, StoreTeamView, ChurnView, PinReset, dashPendingCount, Shell, kpi, CR_KIND, crChange });
+
+  /* =====================================================================
+     v5.8: NOT FOLLOWED (COO view) · who punched IN but not OUT, who did not come, selfie missed, approvals pending
+     ZFM → AM → Store → staff · scope = login (Admin all, ZFM zone, AM own stores) · Excel 3 tabs
+     ===================================================================== */
+  function NotFollowedView(root, me) {
+    const V = mount(root, { bar: false });
+    const S = { date: addDays(todayIST(), -1), ov: null, io: null, path: [], open: '' };
+    V.el.insertAdjacentHTML('beforeend', `<div class="toolrow"><div><h1 class="pt">Not followed</h1><div class="sub">Who did not follow the punch rules on the day: IN without OUT (Security then counts absent), required but not come, audit selfie missed, approvals still pending. Tap a row to go down ZFM → AM → Store → staff.</div></div>
+      <span class="ftl"><input class="f" type="date" data-n="date" value="${S.date}" max="${todayIST()}" style="width:150px"><button type="button" class="btn sm" data-n="xls">⬇ Excel</button></span></div>
+      <div class="kpis k4" data-n="kpi">${spin}</div><div class="card"><div data-n="bc" class="sub" style="margin-bottom:6px"></div><div data-n="tbl"></div></div>`);
+    const q = (k) => V.q(`[data-n="${k}"]`);
+    const cn = (id) => { const c = ((S.ov && S.ov.categories) || []).find((x) => x.id === id); return c ? catName(c) : id; };
+    async function load() {
+      q('kpi').innerHTML = spin; q('tbl').innerHTML = '';
+      const [ov, io] = await Promise.all([rpc('dash_overview', { p_token: me.token, p_date: S.date, p_shift: 'B', p_upto: null }), rpc('dash_inout', { p_token: me.token, p_date: S.date, p_shift: 'B' })]);
+      if (!V.alive()) return;
+      if (!ov || !ov.ok) { q('kpi').innerHTML = errBox(ov); return; }
+      if (!io || !io.ok) { q('kpi').innerHTML = errBox(io); return; }
+      S.ov = ov; S.io = io; paint();
+    }
+    // one line per store with every count
+    function storeLines() {
+      const st = new Map((S.ov.stores || []).map((x) => [x.code, { code: x.code, name: x.name || '', am: x.am || '—', amN: x.am_name || x.am || '—', zfm: x.zfm || '—', zfmN: x.zfm_name || x.zfm || '—', req: 0, inn: 0, no: 0, nc: 0, sf: 0, pd: 0 }]));
+      const inn = new Map(); S.io.rows.forEach(([sc, c, a, , n]) => { inn.set(sc + '|' + c, a); const x = st.get(sc); if (x) { x.inn += a; x.no += n; } });
+      (S.ov.rows || []).forEach((r) => { const x = st.get(r.s); if (!x) return; x.req += r.req; x.nc += Math.max(r.req - (inn.get(r.s + '|' + r.c) || 0), 0); });
+      S.io.selfie.forEach(([sc, n]) => { const x = st.get(sc); if (x) x.sf += n; });
+      S.io.pending.forEach(([sc, n]) => { const x = st.get(sc); if (x) x.pd += n; });
+      return [...st.values()];
+    }
+    const start = () => (me.role === 'am' || me.role === 'rlpo' ? 'store' : me.role === 'zfm' ? 'am' : 'zfm');
+    function paint() {
+      const all = storeLines();
+      let lines = all; S.path.forEach((p) => { lines = lines.filter((x) => x[p.key] === p.val); });
+      const lv = S.path.length ? S.path[S.path.length - 1].next : start();
+      const sum = (arr) => arr.reduce((a, x) => ({ n: a.n + 1, req: a.req + x.req, inn: a.inn + x.inn, no: a.no + x.no, nc: a.nc + x.nc, sf: a.sf + x.sf, pd: a.pd + x.pd }), { n: 0, req: 0, inn: 0, no: 0, nc: 0, sf: 0, pd: 0 });
+      const t = sum(lines);
+      const R = 'var(--red)', A = 'var(--amb)', G = 'var(--ok)', sm = (x) => `<small class="sub">${x}</small>`;
+      q('kpi').innerHTML = kpi('IN, no OUT', fmt(t.no), sm(S.ov.sg_final ? 'Security counts absent' : 'shifts already over'), t.no ? R : G) + kpi('Not come', fmt(t.nc), sm(`of ${fmt(t.req)} required`), t.nc ? A : G)
+        + kpi('Selfie missed', fmt(t.sf), sm('audit selfie not taken'), t.sf ? A : G) + kpi('Approvals pending', fmt(t.pd), sm('right now'), t.pd ? A : G);
+      q('bc').innerHTML = `<button type="button" class="lnk" data-n-bc="-1">All</button>${S.path.map((p, i) => ` › <button type="button" class="lnk" data-n-bc="${i}">${esc(p.name)}</button>`).join('')} · ${esc(fmtDay(S.date))}`;
+      const groups = new Map();
+      lines.forEach((x) => { const k = lv === 'zfm' ? x.zfm : lv === 'am' ? x.am : x.code; let g = groups.get(k); if (!g) groups.set(k, (g = { k, name: lv === 'zfm' ? x.zfmN : lv === 'am' ? x.amN : `${x.code} · ${x.name}`, sub: lv === 'store' ? x.amN : lv === 'am' ? x.zfmN : '', arr: [] })); g.arr.push(x); });
+      const rows = [...groups.values()].map((g) => ({ ...g, ...sum(g.arr) })).sort((a, b) => b.no - a.no || b.nc - a.nc || a.name.localeCompare(b.name));
+      const red = (v) => (v ? `<b style="color:var(--red)">${fmt(v)}</b>` : '<span style="color:var(--mut)">0</span>');
+      q('tbl').innerHTML = rows.length ? `<div class="tw"><table><thead><tr><th class="l">${lv === 'zfm' ? 'ZFM' : lv === 'am' ? 'AM' : 'Store'}</th>${lv !== 'store' ? '<th>Stores</th>' : ''}<th>Required</th><th>Punched IN</th><th>IN, no OUT</th><th>Not come</th><th>Selfie missed</th><th>Pending approvals</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr class="click" data-n-row="${esc(r.k)}" data-n-name="${esc(r.name)}"><td class="l"><b>${esc(r.name)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</td>${lv !== 'store' ? `<td>${r.n}</td>` : ''}<td>${fmt(r.req)}</td><td>${fmt(r.inn)}</td><td>${red(r.no)}</td><td>${red(r.nc)}</td><td>${r.sf ? fmt(r.sf) : '0'}</td><td>${r.pd ? fmt(r.pd) : '0'}</td></tr>
+          ${lv === 'store' && S.open === r.k ? `<tr><td colspan="7" class="l" style="background:var(--bg2,#f6f7f9)">${staffHtml(r.k)}</td></tr>` : ''}`).join('')}</tbody></table></div>` : '<div class="sub">No stores.</div>';
+    }
+    function staffHtml(code) {
+      const list = S.io.staff.filter((x) => x[0] === code);
+      return list.length ? `<b>IN, no OUT (${list.length})</b><table style="margin-top:4px;width:auto"><tbody>${list.map(([, c, nm, cd, tm, sh]) => `<tr><td class="l" style="padding:3px 14px 3px 0">${esc(cn(c))}</td><td class="l" style="padding:3px 14px 3px 0"><b>${esc(nm)}</b> <span class="sub">${esc(cd || '')}</span></td><td class="l" style="padding:3px 0">IN ${esc(tm || '')}${sh === 'E' ? ' · evening' : ''}</td></tr>`).join('')}</tbody></table>` : '<span class="sub">Everyone who punched IN also punched OUT.</span>';
+    }
+    function excel() {
+      if (!S.io) return;
+      const all = storeLines().sort((a, b) => a.zfmN.localeCompare(b.zfmN) || a.amN.localeCompare(b.amN) || a.code.localeCompare(b.code));
+      const cols = (x) => ({ Required: x.req, 'Punched IN': x.inn, 'IN no OUT': x.no, 'Not come': x.nc, 'Selfie missed': x.sf, 'Pending approvals': x.pd });
+      const grp = (key, head) => { const m = new Map(); all.forEach((x) => { const k = key(x); let o = m.get(k); if (!o) m.set(k, (o = { ...head(x), Stores: 0, req: 0, inn: 0, no: 0, nc: 0, sf: 0, pd: 0 })); o.Stores++; ['req', 'inn', 'no', 'nc', 'sf', 'pd'].forEach((f) => { o[f] += x[f]; }); });
+        return [...m.values()].map((o) => { const { req, inn, no, nc, sf, pd, ...h } = o; return { ...h, ...cols({ req, inn, no, nc, sf, pd }) }; }); };
+      const st = new Map(all.map((x) => [x.code, x]));
+      const staff = S.io.staff.map(([sc, c, nm, cd, tm, sh]) => { const x = st.get(sc) || {}; return { ZFM: x.zfmN || '', AM: x.amN || '', Store: sc, 'Store name': x.name || '', Dept: cn(c), Name: nm, Code: cd || '', 'IN time': tm || '', Shift: sh === 'E' ? 'Evening' : 'Morning' }; })
+        .sort((a, b) => a.ZFM.localeCompare(b.ZFM) || a.AM.localeCompare(b.AM) || a.Store.localeCompare(b.Store) || a.Name.localeCompare(b.Name));
+      downloadXlsxBook([['Summary by AM', grp((x) => x.zfm + '|' + x.am, (x) => ({ ZFM: x.zfmN, AM: x.amN }))],
+        ['Store-wise', all.map((x) => ({ ZFM: x.zfmN, AM: x.amN, Store: x.code, 'Store name': x.name, ...cols(x) }))], ['Staff IN no OUT', staff]], `3PA_Not_followed_${S.date}.xlsx`);
+    }
+    V.el.addEventListener('change', (e) => { if (e.target.dataset.n === 'date' && e.target.value) { S.date = e.target.value; S.path = []; S.open = ''; load(); } });
+    V.el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-n="xls"]')) { excel(); return; }
+      const b = e.target.closest('[data-n-bc]'); if (b) { S.path = S.path.slice(0, Number(b.dataset.nBc) + 1); S.open = ''; paint(); return; }
+      const r = e.target.closest('[data-n-row]'); if (!r || !S.io) return;
+      const lv = S.path.length ? S.path[S.path.length - 1].next : start();
+      if (lv === 'store') { S.open = S.open === r.dataset.nRow ? '' : r.dataset.nRow; paint(); return; }
+      S.path.push({ key: lv, val: r.dataset.nRow, name: r.dataset.nName, next: lv === 'zfm' ? 'am' : 'store' }); paint();
+    });
+    load();
+    return { reload: load };
+  }
+
+  Object.assign(window, { LiveDash, RatingView, ratingPendingCount, ApprovalsView, RlpoManualView, StoreTeamView, ChurnView, NotFollowedView, PinReset, dashPendingCount, Shell, kpi, CR_KIND, crChange });
 }());

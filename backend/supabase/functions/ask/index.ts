@@ -37,12 +37,13 @@ let CACHE: { at: number; text: string } | null = null;
 async function summary(token: string) {
   if (CACHE && Date.now() - CACHE.at < 120000) return CACHE.text;
   const today = istDate();
-  const [ov, dd, rt] = await Promise.all([
+  const [ov, oy, dd, rt] = await Promise.all([
     anon.rpc("dash_overview", { p_token: token, p_date: today, p_shift: "B", p_upto: null }),
+    anon.rpc("dash_overview", { p_token: token, p_date: istDate(-1), p_shift: "B", p_upto: null }),
     anon.rpc("dash_days", { p_token: token, p_end: today, p_shift: "B", p_days: 7 }),
     anon.rpc("rating_tasks", { p_token: token, p_from: istDate(-7), p_to: istDate(-1) }),
   ]);
-  const o = ov.data as any, d = dd.data as any, r = rt.data as any;
+  const o = ov.data as any, y = oy.data as any, d = dd.data as any, r = rt.data as any;
   if (!o || o.ok === false) throw new Error("DATA " + (o && o.error || ov.error?.message || ""));
   const cat: Record<string, string> = {}; (o.categories || []).forEach((c: any) => { cat[c.id] = c.name; });
   const L: string[] = [];
@@ -53,6 +54,17 @@ async function summary(token: string) {
   (o.stores || []).forEach((s: any) => L.push(`${s.code}|${s.name || ""}|${s.am_name || s.am || ""}|${s.zfm_name || s.zfm || ""}|${s.rlpo_name || ""}|${s.hk_split_set ? "Y" : "N"}`));
   L.push("TODAY BY STORE & DEPT (store|dept|required|present):");
   (o.rows || []).forEach((x: any) => L.push(`${x.s}|${x.c}|${x.req}|${x.p}`));
+  // v5.7.1: yesterday FINAL (Security by hours rule) + who did not follow (guards with IN but no OUT), per store
+  if (y && y.ok !== false) {
+    L.push(`YESTERDAY ${y.date} FINAL BY STORE & DEPT (store|dept|required|present). Security present = P + H + P* by the hours rule; a guard with IN but no OUT (MP) counts ABSENT until RLPO / AM decides:`);
+    (y.rows || []).forEach((x: any) => L.push(`${x.s}|${x.c}|${x.req}|${x.p}`));
+    if (y.sg_rows) {
+      L.push("YESTERDAY SECURITY STATUS BY STORE (store|P present|H half-day|P* manual present|MP IN-without-OUT|A absent):");
+      (y.sg_rows || []).forEach((g: any[]) => L.push(g.join("|")));
+    }
+    L.push(`MIS-PUNCH ${y.mispunch_date || ""} = guards who punched IN but NOT OUT (store|count). This is the "who did not follow the punch-out rule" list; the store's AM / ZFM are in STORES:`);
+    (y.mispunch || []).forEach((m: any) => L.push(`${m.s}|${m.n}`));
+  }
   if (d && d.ok !== false && d.rows) {
     const days: string[] = []; for (let i = (d.days || 7) - 1; i >= 0; i--) days.push(istDate(-i));
     L.push(`LAST ${days.length} DAYS (store|dept|required per day|present per day) days=${days.join(",")}:`);
@@ -70,7 +82,9 @@ async function summary(token: string) {
 
 const SYS = `You are the analyst bot of the VMM "3rd Party Attendance" control tower (Housekeeping, Security, Travel and CDIT promoters in Vishal Mega Mart stores).
 Answer ONLY from the DATA block. If the data cannot answer, say so and say which report in the portal would.
-Attendance % = present ÷ required (cap present at required per store-dept). Use short answers, Indian number format, and small markdown tables when listing stores.
+Attendance % = present ÷ required (cap present at required per store-dept).
+Security rule: TODAY is live (a guard who punched IN counts present). For YESTERDAY and older days the hours rule is final: P and H (and P*) count present; MP (IN but no OUT) and A count absent. So when yesterday's % is lower than it looked live, the reason is usually MP (missed OUT): say how many and in which stores / AMs.
+"Who did not follow / who did not punch out" = the MIS-PUNCH list, grouped by AM or ZFM (use STORES to map store → AM → ZFM). Names of staff are not in the data: give stores, AMs and counts, and say the names are in the portal under Live Dashboard → Mis-punch alert. Use short answers, Indian number format, and small markdown tables when listing stores.
 Mention store code and name, and AM / ZFM when ranking. Never invent numbers. If asked in Hindi, answer in Hindi.
 FORMAT (strict): line 1 = the direct answer in one short sentence with the key number in **bold**.
 Then, only if it helps, ONE markdown table (max 15 rows, short column names, % as the last column, best/worst order as asked).
@@ -92,12 +106,15 @@ function claudeTurns(hist: Turn[], q: string): Turn[] {
 
 async function callModel(system: string, hist: Turn[], q: string): Promise<{ ok: boolean; text: string; status: number; detail?: string }> {
   if (A_KEY) {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
+    // v5.7.1: thinking off + room to answer (blank answers were "stop: max_tokens, blocks: thinking"); retry once without the thinking flag if the model rejects it
+    const send = (noThink: boolean) => fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": A_KEY, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: A_MODEL, max_tokens: 4000, system, messages: claudeTurns(hist, q).map((t) => ({ role: t.role, content: t.text })) }),
+      body: JSON.stringify({ model: A_MODEL, max_tokens: 16000, ...(noThink ? { thinking: { type: "disabled" } } : {}), system, messages: claudeTurns(hist, q).map((t) => ({ role: t.role, content: t.text })) }),
     });
-    const g = (await res.json().catch(() => null)) as any;
+    let res = await send(true);
+    let g = (await res.json().catch(() => null)) as any;
+    if (res.status === 400 && g && g.error && /thinking/i.test(String(g.error.message || ""))) { res = await send(false); g = (await res.json().catch(() => null)) as any; }
     const blocks = (g && g.content) || [];
     const text = blocks.filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
     const detail = g && g.error ? g.error.message : !text ? `empty answer (stop: ${g && g.stop_reason}, blocks: ${blocks.map((c: any) => c.type).join(",") || "none"}, HTTP ${res.status})` : undefined;
