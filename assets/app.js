@@ -28,7 +28,7 @@ const CONFIG = {
   url: 'https://phyllziizajuphenpwxz.supabase.co',
   key: 'sb_publishable_KRASYzbWRPYoKzJItq-Gqw_zLwUvnX-',
   vapid: 'BAsbkygj12e9BqLRrc_h-9xIjkGgFgwX3vItu4s5c4lyPLVYISZYpoClWcmXZe2nKLtZC5SR_vsKw0TGK3ANUIg',   // web push public key
-  version: 'v5.9',
+  version: 'v5.9b',
   policy: '2026-11-v2',   // bump when the privacy text changes: everyone is asked again
 };
 
@@ -861,7 +861,7 @@ function appShell(root, o = {}) {
       <div class="mttl"><b>3rd Party Attendance · Control Tower</b><small>${esc(who.scope)} · <span data-sh-title>${esc(o.title || '')}</span></small></div><span class="sp"></span>
       <div class="mwho"><span class="av">${esc(String(me.name || '?').trim().charAt(0).toUpperCase())}</span><div><b>${esc(me.name || '')}</b><small>${esc(roleLabel(me.role))}</small></div></div>
       <select data-sh="theme" class="mchip" title="${esc(t('theme'))}" aria-label="${esc(t('theme'))}">${Theme.options()}</select>
-      <button type="button" class="mchip" data-sh="dark"></button><button type="button" class="mchip" data-sh="pin">${esc(t('changePin'))}</button><button type="button" class="mchip" data-sh="out">⏻ ${esc(t('logout'))}</button></header>
+      <button type="button" class="mchip" data-snip="page" title="Snip this page: copy as image to paste in WhatsApp / mail">📷 Snip</button><button type="button" class="mchip" data-sh="dark"></button><button type="button" class="mchip" data-sh="pin">${esc(t('changePin'))}</button><button type="button" class="mchip" data-sh="out">⏻ ${esc(t('logout'))}</button></header>
     <nav class="mtabs noprint">${nav.map(tab).join('')}${adm.length ? `<button type="button" class="tb${isAdm(active) ? ' on' : ''}" data-admtab="1">Admin &amp; Masters ▾</button>` : ''}</nav>
     ${adm.length ? `<nav class="msub noprint"${isAdm(active) ? '' : ' hidden'}>${adm.map(tab).join('')}</nav>` : ''}
     <main class="shmain"><div class="bar noprint"><span class="crumb">${esc(who.scope)} › <b data-sh-title>${esc(o.title || '')}</b></span></div><div class="wrap"></div><p class="foot noprint">${credit()}</p></main></div>`;
@@ -1065,3 +1065,53 @@ const Push = {
     await rpc('push_unsubscribe', { p_token: token, p_endpoint: ep });
   },
 };
+
+
+/* ---------- v5.9b 📷 Snip (like MCT): copy a card / the page as an image → paste in WhatsApp / mail / Excel ----------
+   Any button with data-snip="page" snips the page content; every card title (.card h2) gets a small 📷 that snips that card.
+   Desktop: copied to clipboard. Phone: share sheet (WhatsApp etc.). Fallback: PNG download. */
+const Snip = {
+  URL: 'assets/html2canvas.min.js',   // self-hosted (no CDN dependency)
+  async take(el, name) {
+    if (!el) return;
+    document.body.classList.add('snipping');
+    try {
+      await loadScript(Snip.URL);
+      const bg = getComputedStyle(document.body).backgroundColor || '#ffffff';
+      const cv = await window.html2canvas(el, { scale: Math.min(2, window.devicePixelRatio || 1) * 1.5, backgroundColor: bg, useCORS: true, logging: false,
+        windowWidth: Math.max(document.documentElement.scrollWidth, el.scrollWidth) });
+      const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+      const file = `${(name || 'snip').replace(/[^\w-]+/g, '_').slice(0, 40)}_${ymd(istNow())}.png`;
+      const mobile = matchMedia('(max-width: 760px)').matches || /Android|iPhone/i.test(navigator.userAgent);
+      if (mobile && navigator.canShare && navigator.canShare({ files: [new File([blob], file, { type: 'image/png' })] })) {
+        await navigator.share({ files: [new File([blob], file, { type: 'image/png' })] }).catch(() => {}); return;
+      }
+      if (navigator.clipboard && window.ClipboardItem) {
+        try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('📷 Copied · paste with Ctrl+V'); return; } catch (e) { /* fall through */ }
+      }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('📷 Saved as picture');
+    } catch (e) { toast('Could not snip: ' + (e.message || e), 4000); }
+    finally { document.body.classList.remove('snipping'); }
+  },
+  pageEl() { return document.querySelector('.shmain .wrap') || document.querySelector('.shmain') || document.querySelector('main') || document.body; },
+  // add a 📷 next to every card title (cards re-render, so watch the DOM; cheap, batched per frame)
+  decorate() {
+    document.querySelectorAll('.card h2:not([data-snipd])').forEach((h) => {
+      h.setAttribute('data-snipd', '1');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'snipb noprint'; b.dataset.snip = 'card'; b.title = 'Snip this card (copy as image)'; b.textContent = '📷';
+      h.appendChild(b);
+    });
+  },
+};
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-snip]'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  if (b.dataset.snip === 'page') Snip.take(Snip.pageEl(), document.title.split('·')[0].trim() || 'page');
+  else { const c = b.closest('.card'); const h = c && c.querySelector('h2'); Snip.take(c, h ? h.textContent.replace('📷', '').trim() : 'card'); }
+}, true);
+(function () {
+  let q = 0; const run = () => { q = 0; Snip.decorate(); };
+  const start = () => { run(); new MutationObserver(() => { if (!q) q = requestAnimationFrame(run); }).observe(document.body, { childList: true, subtree: true }); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

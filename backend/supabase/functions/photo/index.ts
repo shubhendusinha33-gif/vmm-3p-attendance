@@ -41,9 +41,10 @@ Deno.serve(async (req) => {
       .select("id, store_code, work_date, ts, photo_status, associate_id, associates(code)")
       .eq("photo_token", token).maybeSingle();
     if (!p || p.photo_status !== "pending") return json({ ok: false, error: "TOKEN_INVALID" }, 400);
-    // v5.9: upload window 120 min (was 15) · every failure keeps a reason on the punch (Selfie health)
+    // v5.9b: no short expiry. The token stays valid while the selfie is pending (the next punch closes it);
+    // 24 h is only a safety cap. Every failure keeps a reason on the punch (Selfie health).
     const fail = async (error: string, status = 400) => { await sb.from("punches").update({ photo_error: error }).eq("id", p.id); return json({ ok: false, error }, status); };
-    if (Date.now() - new Date(p.ts).getTime() > 120 * 60 * 1000) return await fail("TOKEN_EXPIRED");
+    if (Date.now() - new Date(p.ts).getTime() > 24 * 3600 * 1000) return await fail("TOKEN_EXPIRED");
     let bytes: Uint8Array;
     try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return await fail("BAD_IMAGE"); }
     if (bytes.length > MAX_BYTES) return await fail("TOO_BIG");

@@ -529,3 +529,9 @@ button.lnk{background:none;border:0;padding:0;color:var(--pri);font:inherit;font
 .mct .wk7 td,.mct .wk7 th{text-align:center}.mct .wk7 td.l,.mct .wk7 th.l{text-align:left}
 @media(max-width:760px){.mct .mtop{flex-wrap:wrap;padding:6px 10px}.mct .mwho,.mct .mttl small{display:none}.mct .mtabs,.mct .msub{padding:0 6px}.mct .bar,.mct .wrap{padding-left:10px;padding-right:10px}}
 html.force-mobile .shell.mct{display:block}
+
+/* v5.9b 📷 snip */
+.snipb{border:0;background:none;cursor:pointer;font-size:13px;padding:0 4px;margin-left:6px;opacity:.55;vertical-align:1px;line-height:1}
+.snipb:hover{opacity:1}
+body.snipping .snipb,body.snipping [data-snip="page"]{visibility:hidden}
+@media print{.snipb{display:none}}

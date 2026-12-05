@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="icon" href="assets/logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;800&family=Noto+Sans+Devanagari:wght@400;700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="assets/app.css?v=5.9">
+<link rel="stylesheet" href="assets/app.css?v=5.9b">
 <style>
   body{margin:0;background:var(--bg)}
   @media(min-width:461px){body{background:var(--side)}.phone{box-shadow:0 0 0 1px var(--line),0 20px 60px rgba(0,0,0,.25)}}
@@ -130,7 +130,7 @@
   <p class="foot" id="credit"></p>
 </div>
 
-<script src="assets/app.js?v=5.9"></script>
+<script src="assets/app.js?v=5.9b"></script>
 <script>
 Object.assign(I18N.en, {
   saved: 'Saved', camAuto: 'Camera opens and takes the selfie by itself as soon as your face is inside the oval. No blink or head-turn needed.',
@@ -351,20 +351,16 @@ const Cam = {
       <button class="shutter" type="button" aria-label="${esc(t('shutter'))}" hidden></button>
       <div class="note r" data-c="err" hidden></div>
       <div class="row" data-c="fail" hidden><button type="button" class="btn" data-c="retry">${esc(t('camRetry'))}</button><button type="button" class="btn s" data-c="retake">${esc(t('camRetake'))}</button></div>
-      <div class="row" data-c="skipr" hidden><button type="button" class="btn s" data-c="skip">${lang() === 'hi' ? 'सेल्फी छोड़ें · पंच सेव है' : 'Skip selfie · punch is saved'}</button></div>
       <div class="row" data-c="file" hidden><div class="note w">${esc(t('camNoCam'))}</div><label class="btn" style="cursor:pointer">📷 ${esc(t('camAppBtn'))}<input type="file" accept="image/*" capture="user" hidden></label></div>`;
     document.body.appendChild(ov);
     this.text(t('camStart'), `${punchRes.name} · ${punchRes.kind} ${punchRes.time}`);
     this.el('.shutter').addEventListener('click', () => this.capture(this.sawFace ? 'pass' : (this.ready ? 'noface' : 'skip')));
     this.el('[data-c="retry"]').addEventListener('click', () => this.upload());
     this.el('[data-c="retake"]').addEventListener('click', () => this.open());
-    this.el('[data-c="skip"]').addEventListener('click', () => this.skip());
-    if (this.ftok !== punchRes.photo_token) { this.ftok = punchRes.photo_token; this.fails = 0; }   // v5.9: failed tries per selfie
-    if (this.fails >= 2) this.el('[data-c="skipr"]').hidden = false;
     this.el('input[type=file]').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) this.fromFile(f); e.target.value = ''; });
     const v = this.el('video');
     try { this.stop = await startCamera(v); }
-    catch (e) { if (run !== this.run) return; this.report('CAMERA_BLOCKED'); this.el('[data-c="skipr"]').hidden = false; this.el('.spinr').hidden = true; this.el('video').hidden = true; this.el('.oval').hidden = true; this.el('.hold').hidden = true; this.el('[data-c="file"]').hidden = false; this.text(t('photoToday'), ''); return; }
+    catch (e) { if (run !== this.run) return; this.report('CAMERA_BLOCKED'); this.el('.spinr').hidden = true; this.el('video').hidden = true; this.el('.oval').hidden = true; this.el('.hold').hidden = true; this.el('[data-c="file"]').hidden = false; this.text(t('photoToday'), ''); return; }
     if (run !== this.run) return;
     this.el('.ln').hidden = false;
     if (ctx.live_check === false) { this.manual(); return; }   // live check off in Settings: plain shutter
@@ -375,16 +371,8 @@ const Cam = {
     this.ready = true;
     this.loop(run);
   },
-  // v5.9: tell the server why the selfie failed (Selfie health); after 2 tries the staff can skip, the punch stays saved
-  report(reason, skip) { try { return rpc('photo_fail', { p_photo_token: punchRes.photo_token, p_reason: reason, p_skip: !!skip }); } catch (e) { return null; } },
-  async skip() {
-    if (!this.ov || !punchRes) return;
-    this.el('[data-c="skip"]').disabled = true;
-    await this.report(this.fails ? 'Skipped after ' + this.fails + ' tries' : 'Skipped (no camera)', true);
-    const resumed = punchRes.resumed; this.close();
-    if (resumed) { punchRes = null; toast(lang() === 'hi' ? 'ठीक है। अब पंच करें।' : 'OK. Now punch again.'); return; }
-    punchRes.live = 'skip'; showDone();
-  },
+  // v5.9: tell the server why the selfie failed (Selfie health). No skip: the token stays valid until the next punch.
+  report(reason) { try { return rpc('photo_fail', { p_photo_token: punchRes.photo_token, p_reason: reason }); } catch (e) { return null; } },
   manual() {
     if (!this.ov) return;
     this.el('.spinr').hidden = true; this.el('.shutter').hidden = false;
@@ -462,8 +450,7 @@ const Cam = {
       this.text(t('photoFailed'), '');
       this.el('[data-c="err"]').hidden = false; this.el('[data-c="err"]').textContent = t('photoFailed') + (r && r.error ? ` (${r.error})` : '');
       this.el('[data-c="fail"]').hidden = false;
-      this.fails = (this.fails || 0) + 1; this.report((r && r.error) || 'NETWORK');
-      if (this.fails >= 2) this.el('[data-c="skipr"]').hidden = false;
+      this.report((r && r.error) || 'NETWORK');
       return;
     }
     punchRes.photoKB = (this.shot.bytes / 1024).toFixed(1); punchRes.live = res;
