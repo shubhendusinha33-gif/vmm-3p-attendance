@@ -110,6 +110,7 @@ async function requireSession(roles) {
   return { ...me, token: s.token };
 }
 function viewBanner(me) {
+  return;   // v5.9c: no yellow "Viewing as" bar (asked by admin). Still read-only on the server; exit = Logout in the menu or close the tab.
   if ($('#viewBar')) return;
   document.body.insertAdjacentHTML('afterbegin', `<div id="viewBar" class="viewbar noprint">👁 Viewing as <b>${esc(me.name)}</b> (${esc(me.post || me.role)}${me.store_code ? ' · ' + esc(me.store_code) : ''}) · read-only<button type="button" id="viewExit">Exit view</button></div>`);
   $('#viewExit').addEventListener('click', logout);
