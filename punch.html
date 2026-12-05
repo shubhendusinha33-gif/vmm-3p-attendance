@@ -351,16 +351,20 @@ const Cam = {
       <button class="shutter" type="button" aria-label="${esc(t('shutter'))}" hidden></button>
       <div class="note r" data-c="err" hidden></div>
       <div class="row" data-c="fail" hidden><button type="button" class="btn" data-c="retry">${esc(t('camRetry'))}</button><button type="button" class="btn s" data-c="retake">${esc(t('camRetake'))}</button></div>
+      <div class="row" data-c="skipr" hidden><button type="button" class="btn s" data-c="skip">${lang() === 'hi' ? 'सेल्फी छोड़ें · पंच सेव है' : 'Skip selfie · punch is saved'}</button></div>
       <div class="row" data-c="file" hidden><div class="note w">${esc(t('camNoCam'))}</div><label class="btn" style="cursor:pointer">📷 ${esc(t('camAppBtn'))}<input type="file" accept="image/*" capture="user" hidden></label></div>`;
     document.body.appendChild(ov);
     this.text(t('camStart'), `${punchRes.name} · ${punchRes.kind} ${punchRes.time}`);
     this.el('.shutter').addEventListener('click', () => this.capture(this.sawFace ? 'pass' : (this.ready ? 'noface' : 'skip')));
     this.el('[data-c="retry"]').addEventListener('click', () => this.upload());
     this.el('[data-c="retake"]').addEventListener('click', () => this.open());
+    this.el('[data-c="skip"]').addEventListener('click', () => this.skip());
+    if (this.ftok !== punchRes.photo_token) { this.ftok = punchRes.photo_token; this.fails = 0; }   // v5.9: failed tries per selfie
+    if (this.fails >= 2) this.el('[data-c="skipr"]').hidden = false;
     this.el('input[type=file]').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) this.fromFile(f); e.target.value = ''; });
     const v = this.el('video');
     try { this.stop = await startCamera(v); }
-    catch (e) { if (run !== this.run) return; this.el('.spinr').hidden = true; this.el('video').hidden = true; this.el('.oval').hidden = true; this.el('.hold').hidden = true; this.el('[data-c="file"]').hidden = false; this.text(t('photoToday'), ''); return; }
+    catch (e) { if (run !== this.run) return; this.report('CAMERA_BLOCKED'); this.el('[data-c="skipr"]').hidden = false; this.el('.spinr').hidden = true; this.el('video').hidden = true; this.el('.oval').hidden = true; this.el('.hold').hidden = true; this.el('[data-c="file"]').hidden = false; this.text(t('photoToday'), ''); return; }
     if (run !== this.run) return;
     this.el('.ln').hidden = false;
     if (ctx.live_check === false) { this.manual(); return; }   // live check off in Settings: plain shutter
@@ -370,6 +374,16 @@ const Cam = {
     if (run !== this.run) return;
     this.ready = true;
     this.loop(run);
+  },
+  // v5.9: tell the server why the selfie failed (Selfie health); after 2 tries the staff can skip, the punch stays saved
+  report(reason, skip) { try { return rpc('photo_fail', { p_photo_token: punchRes.photo_token, p_reason: reason, p_skip: !!skip }); } catch (e) { return null; } },
+  async skip() {
+    if (!this.ov || !punchRes) return;
+    this.el('[data-c="skip"]').disabled = true;
+    await this.report(this.fails ? 'Skipped after ' + this.fails + ' tries' : 'Skipped (no camera)', true);
+    const resumed = punchRes.resumed; this.close();
+    if (resumed) { punchRes = null; toast(lang() === 'hi' ? 'ठीक है। अब पंच करें।' : 'OK. Now punch again.'); return; }
+    punchRes.live = 'skip'; showDone();
   },
   manual() {
     if (!this.ov) return;
@@ -447,7 +461,10 @@ const Cam = {
     if (!r || !r.ok) {
       this.text(t('photoFailed'), '');
       this.el('[data-c="err"]').hidden = false; this.el('[data-c="err"]').textContent = t('photoFailed') + (r && r.error ? ` (${r.error})` : '');
-      this.el('[data-c="fail"]').hidden = false; return;
+      this.el('[data-c="fail"]').hidden = false;
+      this.fails = (this.fails || 0) + 1; this.report((r && r.error) || 'NETWORK');
+      if (this.fails >= 2) this.el('[data-c="skipr"]').hidden = false;
+      return;
     }
     punchRes.photoKB = (this.shot.bytes / 1024).toFixed(1); punchRes.live = res;
     if (punchRes.resumed) { this.close(); punchRes = null; toast(lang() === 'hi' ? 'सेल्फी सेव हो गई। अब पंच करें।' : 'Selfie saved. Now punch again.'); return; }

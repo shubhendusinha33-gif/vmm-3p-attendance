@@ -1,6 +1,6 @@
-// VMM 3rd Party Attendance — photo upload / list / delete / usage
+// VMM 3rd Party Attendance — photo upload / view / list / delete / usage
 // Auth is done inside: uploads need a one-time photo token from punch_submit;
-// list / delete / usage need an active Admin session token.
+// view needs any session whose scope covers the associate; list / delete / usage need an active Admin session token.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
@@ -41,9 +41,12 @@ Deno.serve(async (req) => {
       .select("id, store_code, work_date, ts, photo_status, associate_id, associates(code)")
       .eq("photo_token", token).maybeSingle();
     if (!p || p.photo_status !== "pending") return json({ ok: false, error: "TOKEN_INVALID" }, 400);
-    if (Date.now() - new Date(p.ts).getTime() > 15 * 60 * 1000) return json({ ok: false, error: "TOKEN_EXPIRED" }, 400);
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    if (bytes.length > MAX_BYTES) return json({ ok: false, error: "TOO_BIG" }, 400);
+    // v5.9: upload window 120 min (was 15) · every failure keeps a reason on the punch (Selfie health)
+    const fail = async (error: string, status = 400) => { await sb.from("punches").update({ photo_error: error }).eq("id", p.id); return json({ ok: false, error }, status); };
+    if (Date.now() - new Date(p.ts).getTime() > 120 * 60 * 1000) return await fail("TOKEN_EXPIRED");
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); } catch { return await fail("BAD_IMAGE"); }
+    if (bytes.length > MAX_BYTES) return await fail("TOO_BIG");
     const isWebp = bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
     const ext = isWebp ? "webp" : "jpg";
     const hhmm = new Date(new Date(p.ts).getTime() + 5.5 * 3600 * 1000).toISOString().slice(11, 16).replace(":", "");
@@ -51,8 +54,8 @@ Deno.serve(async (req) => {
     const code = (p as any).associates?.code || String(p.associate_id);
     const path = `${String(p.work_date).slice(0, 7)}/${p.store_code}/${p.work_date}_${code}_${hhmm}.${ext}`;
     const up = await sb.storage.from(BUCKET).upload(path, bytes, { contentType: isWebp ? "image/webp" : "image/jpeg", upsert: true });
-    if (up.error) return json({ ok: false, error: up.error.message }, 500);
-    await sb.from("punches").update({ photo_status: "done", photo_path: path, photo_token: null }).eq("id", p.id);
+    if (up.error) return await fail("UPLOAD: " + up.error.message.slice(0, 40), 500);
+    await sb.from("punches").update({ photo_status: "done", photo_path: path, photo_token: null, photo_error: null }).eq("id", p.id);
     return json({ ok: true, path, bytes: bytes.length });
   }
 
