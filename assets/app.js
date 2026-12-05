@@ -28,7 +28,7 @@ const CONFIG = {
   url: 'https://phyllziizajuphenpwxz.supabase.co',
   key: 'sb_publishable_KRASYzbWRPYoKzJItq-Gqw_zLwUvnX-',
   vapid: 'BAsbkygj12e9BqLRrc_h-9xIjkGgFgwX3vItu4s5c4lyPLVYISZYpoClWcmXZe2nKLtZC5SR_vsKw0TGK3ANUIg',   // web push public key
-  version: 'v5.9b',
+  version: 'v5.9c',
   policy: '2026-11-v2',   // bump when the privacy text changes: everyone is asked again
 };
 

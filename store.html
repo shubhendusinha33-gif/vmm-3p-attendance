@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="icon" href="assets/logo.png"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1E293B"><link rel="apple-touch-icon" href="assets/icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;800&family=Noto+Sans+Devanagari:wght@400;700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="assets/app.css?v=5.9b">
+<link rel="stylesheet" href="assets/app.css?v=5.9c">
 <style>
   .card .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
   .post small{color:var(--mut)}
@@ -57,8 +57,8 @@
 </head>
 <body>
 <div id="root"></div>
-<script src="assets/app.js?v=5.9b"></script>
-<script src="assets/store-app.js?v=5.9b"></script>
+<script src="assets/app.js?v=5.9c"></script>
+<script src="assets/store-app.js?v=5.9c"></script>
 <script>
 let me = null, sh = null, tab = 'td', date = todayIST(), shift = 'B', cats = {}, day = null, hk = null, crs = [], editTypes = ['compoff', 'staff'];
 let assoc = null, rqFilter = 'all', tdView = 'day', mtdMonth = todayIST().slice(0, 7), mtd = null, mtdPct = null, pnCat = null, lastRef = '', lastTouch = Date.now();
@@ -73,11 +73,11 @@ const err = (e) => (ERR[e] ? ERR[e]() : errText(e));
 function buildShell() {
   sh = storeShell('#root', me, tab, { onNav: (id) => { tdView = 'day'; go(id); }, onLang: () => { buildShell(); render(); }, checkHk: false });
   if (hk) sh.setDot('hks', hk.has_hk && !hk.set);
-  paintBadge();
+  paintBadge(); paintBell();
 }
 function go(id) {
-  if (!['td', 'fx', 'pn', 'hks', 'rq'].includes(id)) id = 'td';
-  tab = id; sh.setActive(id); sh.setTitle(t(STORE_TABS.find((x) => x[0] === id)[1]));
+  if (!['td', 'fx', 'pn', 'hks', 'ac', 'rq'].includes(id)) id = 'td';
+  tab = id; sh.setActive(['pn', 'rq'].includes(id) ? 'ac' : id); sh.setTitle(t(STORE_PAGES.find((x) => x[0] === id)[1]));
   if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
   render();
 }
@@ -86,6 +86,7 @@ function render() {
   if (tab === 'fx') return renderFix();
   if (tab === 'pn') return renderPunch();
   if (tab === 'hks') return renderSplit();
+  if (tab === 'ac') return renderActions();
   if (tab === 'rq') return renderReq();
 }
 
@@ -112,7 +113,8 @@ function _renderToday() {
   const isToday = date === todayIST();
   W().innerHTML = `<div class="mrow"><input class="f" type="date" id="tdDate" value="${date}" max="${todayIST()}" aria-label="${esc(t('date'))}">
       <span class="lvz" style="margin:0"><span class="dot ${isToday ? '' : 'off'}"></span><span id="tdLive">${isToday ? esc(t('live')) + (lastRef ? ' · ' + lastRef : '') : esc(t('endOfDay'))}</span></span>
-      <button class="btn s sm" data-a="ref" title="${esc(t('refresh'))}" aria-label="${esc(t('refresh'))}">↻</button></div><div id="noteCard"></div><div id="pushCard"></div>
+      <button class="btn s sm" data-a="ref" title="${esc(t('refresh'))}" aria-label="${esc(t('refresh'))}">↻</button></div><div id="noteCard"></div>
+    ${isToday ? `<button class="btn big" data-a="go" data-to="pn" style="margin-top:8px;font-size:17px;font-weight:800">+ ${esc(L('Punch', 'पंच करें'))}</button>` : ''}<div id="pushCard"></div>
     <div class="toolrow"><h1 class="pt">${esc(me.store_code)} · ${esc(me.store_name || '')}</h1>
       <div class="seg" id="tdShift">${[['M', 'morning'], ['E', 'evening'], ['B', 'both']].map(([v, k]) => `<button data-s="${v}" class="${shift === v ? 'on' : ''}">${esc(t(k))}</button>`).join('')}</div></div>
     <div id="tdBody" style="display:flex;flex-direction:column;gap:10px"><div class="spin"></div></div>`;
@@ -123,7 +125,7 @@ async function loadDay() {
   const r = await rpc('dash_store', { p_token: me.token, p_store: me.store_code, p_date: date, p_shift: shift });
   if (tab !== 'td' || tdView !== 'day' || d0 !== date || s0 !== shift || !$('#tdBody')) return;
   if (!r || !r.ok) { $('#tdBody').innerHTML = `<div class="note r">${esc(err(r && r.error))}</div>`; return; }
-  day = r; lastRef = hhmm();
+  day = r; lastRef = hhmm(); if (date === todayIST()) dayToday = r;
   if (date === todayIST() && $('#tdLive')) $('#tdLive').textContent = `${t('live')} · ${lastRef}`;
   if (r.hk) { hk = Object.assign(hk || {}, { has_hk: true, set: r.hk.set, total: r.hk.total }); sh.setDot('hks', !r.hk.set); }
   paintDay();
@@ -149,6 +151,7 @@ function paintDay() {
       <div class="kpi"><span class="l">${esc(t('notPunchedK'))}</span><span class="v" style="color:${req - pIn ? 'var(--red)' : 'var(--ok)'}">${req - pIn}</span></div>
       <button type="button" class="kpi click" data-a="mtd"><span class="l">${esc(t('monthToDate'))}</span><span class="v" id="mtdPct">${mtdPct === null ? '…' : mtdPct + '%'}</span><span class="d">${fmtDay(monthStart(todayIST()))} – ${fmtDay(todayIST())} ›</span></button>
     </div>
+    ${deptTable(by, order, r)}
     <div class="cols2">${order.map((c) => {
       const v = by[c], sec = c === 'SEC', ppl = r.present.filter((a) => a.c === c), miss = Math.max(v.req - v.p, 0);
       const vend = [...v.vendors].join(', ');
@@ -270,7 +273,7 @@ async function hkSave() {
 }
 
 /* ---------------- v5.9: notices on Today (rating pending, missed OUT to fix) ---------------- */
-let rateInfo = null, fixRows = null;
+let rateInfo = null, fixRows = null, dayToday = null, splitBud = null;
 function paintNotes() {
   const el = document.getElementById('noteCard'); if (!el) return;
   const hi = lang() === 'hi', bits = [];
@@ -278,6 +281,7 @@ function paintNotes() {
   const fx = (fixRows || []).filter((x) => !x.req);
   if (fx.length) bits.push(`<div class="note r" style="margin-top:8px;display:flex;gap:10px;align-items:center"><span style="font-size:20px">⏱️</span><div style="flex:1"><b>${hi ? `${fx.length} स्टाफ़ का OUT छूटा` : `${fx.length} staff missed OUT`}</b><div class="sub">${hi ? 'ठीक नहीं किया तो फ़ाइनल रिपोर्ट में Absent गिने जाएंगे' : 'If not fixed they count as absent in the final report'}</div></div><button class="btn sm" data-a="go" data-to="fx">${hi ? 'ठीक करें' : 'Fix now'}</button></div>`);
   el.innerHTML = bits.join('');
+  paintBell();
 }
 async function loadFixCount() {
   const r = await rpc('store_fix_list', { p_token: me.token });
@@ -376,7 +380,7 @@ async function loadCr() {
   crs = r.rows || []; editTypes = r.edit_types || editTypes; paintBadge();
   return r;
 }
-function paintBadge() { if (sh) sh.setBadge('rq', crs.filter((x) => x.status === 'pending').length); }
+function paintBadge() { if (!sh) return; const n = crs.filter((x) => x.status === 'pending' && x.kind !== 'cross_store').length; sh.setBadge('ac', n); paintBell(); }
 function kindsAvail() { return Object.keys(KINDS).filter((k) => k.startsWith('sg_') || editTypes.includes(k)); }
 const kindLbl = (k) => (DIRECT_KINDS[k] ? L(...DIRECT_KINDS[k]) : t((KINDS[k] || [k])[0]));
 async function renderReq() {
@@ -624,6 +628,101 @@ async function actSave(btn) {
 }
 
 /* ---------------- events ---------------- */
+/* ---------------- v5.9: approved store design · dept table, 🔔 bell, Actions tab ---------------- */
+// Today by department: BUD (HO budget) · REQ (your split) · IN · OUT · GAP · %
+function deptTable(by, order, r) {
+  if (!order.length) return '';
+  if (splitBud === null) { splitBud = false; rpc('split_get', { p_token: me.token }).then((x) => { splitBud = x && x.ok ? x.rows || [] : []; if (tab === 'td' && day) paintDay(); }); }
+  const bud = (c) => { if (!splitBud) return null; return splitBud.filter((x) => x.cat === c).reduce((a, x) => a + (shift === 'M' ? x.bud_m : shift === 'E' ? x.bud_e : x.bud_m + x.bud_e), 0); };
+  const tot = { b: 0, q: 0, i: 0, o: 0, p: 0 };
+  const rows = order.map((c) => { const v = by[c], ppl = r.present.filter((a) => a.c === c), sec = c === 'SEC';
+    const inn = ppl.length, out = sec ? null : ppl.filter((a) => a.last_out || a.out_done).length, b = bud(c), pp = Math.min(v.p, v.req), g = pp - v.req, pc = pct(pp, v.req);
+    tot.b += b || 0; tot.q += v.req; tot.i += inn; tot.o += out || 0; tot.p += pp;
+    return `<tr><td class="l">${esc(cn(c))}</td><td class="bud">${b == null ? '…' : b}</td><td><b>${v.req}</b></td><td>${inn}</td><td>${out == null ? '—' : out}</td><td style="color:${g < 0 ? 'var(--red)' : 'var(--mut)'};font-weight:700">${g < 0 ? g : 0}</td><td>${v.req ? heatTag(pc) : '—'}</td></tr>`; }).join('');
+  const tg = tot.p - tot.q;
+  return `<div class="card" style="padding-bottom:6px"><div class="hd"><h2>${esc(L('Today by department', 'आज · विभाग अनुसार'))}</h2><span class="sub">${esc(L('REQ = your split', 'REQ = आपकी संख्या'))}</span></div>
+    <div class="tw"><table class="tdt"><thead><tr><th class="l">${esc(L('Dept', 'विभाग'))}</th><th>BUD</th><th>REQ</th><th>IN</th><th>OUT</th><th>GAP</th><th>%</th></tr></thead><tbody>${rows}
+    <tr class="tt"><td class="l">${esc(L('Total', 'कुल'))}</td><td>${splitBud ? tot.b : '…'}</td><td>${tot.q}</td><td>${tot.i}</td><td>${tot.o}</td><td style="color:${tg < 0 ? 'var(--red)' : 'inherit'}">${tg < 0 ? tg : 0}</td><td>${tot.q ? heatTag(pct(tot.p, tot.q)) : '—'}</td></tr></tbody></table></div></div>`;
+}
+const heatTag = (v) => `<span class="tg ${v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red'}">${v}%</span>`;
+
+// 🔔 bell: rating pending · missed OUT · selfie pending · AM / RLPO decisions · requests waiting
+function paintBell() {
+  if (!sh || !sh.setBell) return;
+  const it = [];
+  if (rateInfo && rateInfo.left > 0) it.push({ ic: '⭐', title: L("Rate yesterday's staff", 'कल के स्टाफ़ को रेट करें'), sub: L(`${rateInfo.left} staff pending`, `${rateInfo.left} स्टाफ़ बाकी`), tag: L('Pending', 'बाकी'), cls: 'red', go: () => (rateInfo.can_rate ? location.reload() : go('ac')) });
+  const fx = (fixRows || []).filter((x) => !x.req);
+  if (fx.length) it.push({ ic: '⏱️', title: L(`${fx.length} missed OUT`, `${fx.length} का OUT छूटा`), sub: L('Fix today, else counted absent', 'आज ठीक करें, नहीं तो अनुपस्थित'), tag: L('Fix', 'ठीक करें'), cls: 'amb', go: () => go('fx') });
+  ((dayToday && dayToday.present) || []).filter((a) => a.photo === 'pending').forEach((a) => it.push({ ic: '📷', title: L(`Selfie pending · ${a.name}`, `सेल्फी बाकी · ${a.name}`), sub: L('Take it on the Punch page before the next punch', 'अगले पंच से पहले पंच पेज पर लें'), tag: L('Retake', 'दोबारा'), cls: 'amb', go: () => go('pn') }));
+  const recent = ymd(new Date(parseYmd(todayIST()).getTime() - 3 * 864e5));
+  crs.filter((x) => x.kind !== 'cross_store' && x.status !== 'pending' && !(x.payload || {}).direct && (x.decided_on || x.date || '') >= recent).slice(0, 4).forEach((x) => it.push({ ic: x.status === 'rejected' ? '✖' : '✔', title: `${x.status === 'rejected' ? L('Rejected', 'मना') : L('Approved', 'मंज़ूर')} · ${kindLbl(x.kind)}`,
+    sub: [x.assoc, x.date ? fmtDay(x.date) : '', x.note].filter(Boolean).join(' · '), tag: x.status === 'rejected' ? L('Rejected', 'मना') : L('Approved', 'मंज़ूर'), cls: x.status === 'rejected' ? 'red' : 'ok', go: () => { rqFilter = x.status; go('rq'); } }));
+  const pend = crs.filter((x) => x.status === 'pending' && x.kind !== 'cross_store').length;
+  if (pend) it.push({ ic: '⏳', title: L(`${pend} request${pend === 1 ? '' : 's'} waiting`, `${pend} अनुरोध इंतज़ार में`), sub: L('With AM / RLPO', 'AM / RLPO के पास'), tag: L('Pending', 'बाकी'), cls: 'info', go: () => { rqFilter = 'pending'; go('rq'); } });
+  const cx = crs.filter((x) => x.kind === 'cross_store' && x.status === 'pending' && x.can_decide).length;
+  if (cx) it.push({ ic: '📱', title: L(`${cx} phone from another store`, `${cx} दूसरे स्टोर का फ़ोन`), sub: L('SM approval needed', 'SM अप्रूवल चाहिए'), tag: L('Approve', 'अप्रूव'), cls: 'red', go: () => go('rq') });
+  sh.setBell(it);
+}
+
+// Actions: everything the store can do · Green = saved at once · Amber = goes to AM / RLPO
+async function renderActions() {
+  const hi = lang() === 'hi';
+  W().innerHTML = `<div class="card"><h2>${esc(L('What you can do', 'आप क्या कर सकते हैं'))}</h2><div class="sub">${esc(L('Green = saved at once · Amber = goes to AM / RLPO', 'हरा = तुरंत सेव · पीला = AM / RLPO के पास जाएगा'))}</div></div><div id="acBody"><div class="spin"></div></div>`;
+  if (!dayToday) { const r = await rpc('dash_store', { p_token: me.token, p_store: me.store_code, p_date: todayIST(), p_shift: 'B' }); if (r && r.ok) dayToday = r; }
+  await getAssoc();
+  if (tab !== 'ac' || !$('#acBody')) return;
+  const mgr = !!(dayToday && dayToday.mgr), D = ['ok', L('Direct', 'सीधा')], AM = ['amb', L('AM approves', 'AM मंज़ूरी')], SM = ['grey', L('SM / ASM only', 'सिर्फ़ SM / ASM')];
+  const fxN = (fixRows || []).filter((x) => !x.req).length, pend = crs.filter((x) => x.status === 'pending' && x.kind !== 'cross_store').length;
+  const cards = [
+    ['fix', '⏱️', L('Fix mis-punch', 'मिस-पंच ठीक करें'), L('Add missed OUT / IN for yesterday', 'कल का छूटा OUT / IN जोड़ें'), D, fxN ? ['red', L(`${fxN} to fix`, `${fxN} बाकी`)] : null],
+    ['ph', '📱', L('Phone link reset', 'फ़ोन लिंक रीसेट'), L('Staff changed phone: unlink old, next punch links new', 'फ़ोन बदला: पुराना हटाएं, अगला पंच नया जोड़ेगा'), D],
+    ['split', '⚖️', L('HK / SG / brand split', 'HK / SG / ब्रांड संख्या'), L('Set your own count, ± budget, never 0', 'अपनी संख्या, बजट से ±, कभी 0 नहीं'), D],
+    ['add', '➕', L('Add new staff', 'नया स्टाफ़ जोड़ें'), L('New person punches once on the Punch page', 'नया व्यक्ति पंच पेज से एक बार पंच करे'), D],
+    ['edit', '✏️', L('Edit name / vendor / brand', 'नाम / वेंडर / ब्रांड बदलें'), L('Correct staff details', 'स्टाफ़ डिटेल सही करें'), mgr ? D : AM],
+    ['wo', '🌙', L('Week off', 'वीक ऑफ'), L('Mark week off so it is not absent', 'वीक ऑफ लगाएं ताकि अनुपस्थित न गिने'), mgr ? D : SM],
+    ['bs', '⏸️', L('Break shift', 'ब्रेक शिफ्ट'), L('Duty in two parts (4 punches)', 'दो हिस्सों में ड्यूटी (4 पंच)'), mgr ? D : SM],
+    ['del', '🗑️', L('Delete wrong punch', 'गलत पंच डिलीट'), L('Duplicate / wrong person punch today', 'आज का डुप्लिकेट / गलत पंच'), mgr ? D : SM],
+    ['old', '⏪', L('Fix older mis-punch', 'पुराना मिस-पंच'), L('2 days or older · Security any day', '2 दिन या पुराना · सिक्योरिटी कभी भी'), AM],
+    editTypes.includes('compoff') ? ['co', '🎟️', L('Comp-off', 'कॉम्प-ऑफ'), L('Regular staff absent on a comp-off', 'रेगुलर स्टाफ़ कॉम्प-ऑफ पर'), AM] : null,
+    ['rate', '⭐', L('Rate staff', 'स्टाफ़ रेटिंग'), L("Rate yesterday's staff", 'कल के स्टाफ़ को रेट करें'), rateInfo && rateInfo.left > 0 ? ['red', L(`${rateInfo.left} pending`, `${rateInfo.left} बाकी`)] : ['ok', L('Done', 'हो गया')], null, rateInfo && rateInfo.left > 0],
+    ['rq', '📋', L('My requests', 'मेरे अनुरोध'), L('What you sent to AM / RLPO and the answer', 'AM / RLPO को भेजे अनुरोध और जवाब'), pend ? ['info', L(`${pend} pending`, `${pend} बाकी`)] : ['grey', L('All answered', 'सब जवाब मिले')]],
+    ['stm', '📄', L('Statement', 'स्टेटमेंट'), L('Staff-wise days and hours', 'स्टाफ़ अनुसार दिन और घंटे'), ['grey', L('View', 'देखें')]],
+  ].filter(Boolean);
+  $('#acBody').innerHTML = `<div class="acg" style="margin-top:10px">${cards.map(([k, ic, tt, sub, tg, tg2, dot]) => `<button type="button" class="acc" data-a="act" data-k="${k}"${tg === SM ? ' disabled' : ''}>${dot ? '<i class="dotr"></i>' : ''}
+    <span class="ic">${ic}</span><b>${esc(tt)}</b><small>${esc(sub)}</small><span style="display:flex;gap:4px;flex-wrap:wrap"><span class="tg ${tg[0]}">${esc(tg[1])}</span>${tg2 ? `<span class="tg ${tg2[0]}">${esc(tg2[1])}</span>` : ''}</span></button>`).join('')}</div>`;
+}
+// staff picker for an action → callback with a staff object the dialogs understand
+function pickStaff(title, list, cb) {
+  if (!list.length) { toast(L('No staff for this', 'इसके लिए कोई स्टाफ़ नहीं')); return; }
+  const md = modal(`<h3>${esc(title)}</h3><input class="f" data-q placeholder="🔍 ${esc(L('Search name / code', 'नाम / कोड खोजें'))}" style="width:100%;margin:6px 0">
+    <div class="dlist" data-l style="max-height:55vh;overflow:auto"></div><div class="mx"><button type="button" class="btn s" data-close>✕</button></div>`);
+  const paint = (q) => { q = (q || '').toLowerCase(); md.querySelector('[data-l]').innerHTML = list.filter((a) => !q || `${a.name} ${a.code || ''}`.toLowerCase().includes(q)).slice(0, 200)
+    .map((a) => `<button type="button" class="btn s" data-id="${a.id}" style="justify-content:flex-start;width:100%;text-align:left">${esc(a.name)} <small style="color:var(--mut)">· ${esc(cn(a.c))}${a.brand ? ' · ' + esc(a.brand) : ''}${a.code ? ' · ' + esc(a.code) : ''}</small></button>`).join('') || `<div class="sub">—</div>`; };
+  paint();
+  md.addEventListener('input', (e) => { if (e.target.matches('[data-q]')) paint(e.target.value); });
+  md.addEventListener('click', (e) => { const b = e.target.closest('[data-id]'); if (!b) return; const a = list.find((x) => String(x.id) === b.dataset.id); md.close(); if (a) cb(a); });
+}
+function staffList(todayOnly) {
+  const t0 = (dayToday && dayToday.present) || [], m = new Map(t0.map((a) => [String(a.id), a]));
+  if (!todayOnly) (assoc || []).forEach((a) => { if (!m.has(String(a.id))) m.set(String(a.id), a); });
+  return [...m.values()].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+function doAction(k) {
+  const mgr = !!(dayToday && dayToday.mgr);
+  if (k === 'fix' || k === 'old') return go('fx');
+  if (k === 'split') return go('hks');
+  if (k === 'add') return go('pn');
+  if (k === 'rq') { rqFilter = 'all'; return go('rq'); }
+  if (k === 'stm') { location.href = 'statement.html'; return; }
+  if (k === 'rate') { if (rateInfo && rateInfo.left > 0 && rateInfo.can_rate) location.reload(); else toast(rateInfo && rateInfo.left > 0 ? L('SM / ASM must rate', 'SM / ASM को रेट करना है') : L('All rated', 'सब रेट हो गए')); return; }
+  if (k === 'ph') return pickStaff('📱 ' + L('Phone link reset', 'फ़ोन लिंक रीसेट'), staffList(false), phDialog);
+  if (k === 'edit') return pickStaff('✏️ ' + L('Edit staff details', 'स्टाफ़ डिटेल'), staffList(false), (a) => (mgr ? editDialog(a) : quickRequest('staff', a)));
+  if (k === 'wo') return pickStaff('🌙 ' + L('Week off', 'वीक ऑफ'), staffList(false), woDialog);
+  if (k === 'bs') return pickStaff('⏸️ ' + L('Break shift', 'ब्रेक शिफ्ट'), staffList(false), bsDialog);
+  if (k === 'del') { date = todayIST(); return pickStaff('🗑️ ' + L('Delete wrong punch · today', 'गलत पंच डिलीट · आज'), staffList(true), delDialog); }
+  if (k === 'co') return pickStaff('🎟️ ' + L('Comp-off', 'कॉम्प-ऑफ'), staffList(false), (a) => { date = todayIST(); quickRequest('compoff', a); });
+}
+
 function wire() {
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-a]'); if (!b || !W().contains(b)) return;
@@ -649,6 +748,7 @@ function wire() {
     else if (a === 'pushon') pushOn(b);
     else if (a === 'cxok' || a === 'cxno') cxDecide(b.dataset.id, a === 'cxok', b);
     else if (a === 'rqf') { rqFilter = b.dataset.f; paintReqList(); }
+    else if (a === 'act') doAction(b.dataset.k);
   });
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#tdShift button'); if (!b) return;
@@ -744,7 +844,7 @@ function ratingGate(rp) {
 
 (async function init() {
   me = await requireSession(['store']); if (!me) return;
-  const h = location.hash.slice(1); tab = ['td', 'fx', 'pn', 'hks', 'rq'].includes(h) ? h : 'td';
+  const h = location.hash.slice(1); tab = ['td', 'fx', 'pn', 'hks', 'ac', 'rq'].includes(h) ? h : 'td';
   const bootDay = todayIST();
   // v5.5: SM / ASM must rate yesterday's staff before the app opens (DM Apps and view-as are not blocked)
   const rp = await rpc('rating_pending', { p_token: me.token });

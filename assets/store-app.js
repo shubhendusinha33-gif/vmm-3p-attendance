@@ -6,7 +6,7 @@
        checkHk (default true) calls hk_split_get and shows the amber dot on HK split when not set.
      SG_TAG(st)  status-only tag for a Security guard (P / H / A / MP / P* / IN) — never times. */
 Object.assign(I18N.en, {
-  tabToday: 'Today', tabFix: 'Fix', tabPunch: 'Punch', tabHk: 'Split', tabReq: 'Requests', tabStm: 'Statement', tabQr: 'QR',
+  tabToday: 'Today', tabFix: 'Fix', tabPunch: 'Punch', tabHk: 'Split', tabAct: 'Actions', tabReq: 'Requests', tabStm: 'Statement', tabQr: 'QR',
   live: 'Live', endOfDay: 'End of day', required: 'Required', notPunchedK: 'Not punched', monthToDate: 'Month to date',
   hkNotSet: 'HK split not entered. Admin set HK total = {n}.', hkEnter: 'Enter Morning / Evening split',
   statusOnly: 'status only', hrSet: '{n}-hr set', notPunchedN: '{n} not punched', notOnDuty: '{n} not on duty',
@@ -33,7 +33,7 @@ Object.assign(I18N.en, {
   refresh: 'Refresh',
 });
 Object.assign(I18N.hi, {
-  tabToday: 'आज', tabFix: 'सुधार', tabPunch: 'पंच', tabHk: 'संख्या', tabReq: 'अनुरोध', tabStm: 'स्टेटमेंट', tabQr: 'QR',
+  tabToday: 'आज', tabFix: 'सुधार', tabPunch: 'पंच', tabHk: 'संख्या', tabAct: 'काम', tabReq: 'अनुरोध', tabStm: 'स्टेटमेंट', tabQr: 'QR',
   live: 'लाइव', endOfDay: 'दिन खत्म', required: 'ज़रूरत', notPunchedK: 'पंच नहीं हुआ', monthToDate: 'महीने में अब तक',
   hkNotSet: 'HK बंटवारा नहीं भरा। एडमिन ने HK कुल = {n} रखा है।', hkEnter: 'सुबह / शाम बंटवारा भरें',
   statusOnly: 'सिर्फ़ स्टेटस', hrSet: '{n} घंटे सेट', notPunchedN: '{n} ने पंच नहीं किया', notOnDuty: '{n} ड्यूटी पर नहीं',
@@ -60,19 +60,40 @@ Object.assign(I18N.hi, {
   refresh: 'रीफ़्रेश',
 });
 
-const STORE_TABS = [['td', 'tabToday', 'td'], ['fx', 'tabFix', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'], ['pn', 'tabPunch', 'pn'], ['hks', 'tabHk', 'hks'], ['rq', 'tabReq', 'rq'], ['stm', 'tabStm', 'stm'], ['qr', 'tabQr', 'qr']];
+// v5.9 approved store design: 5 tabs. Punch / Requests / Statement open from Today (+ Punch) and the Actions tab.
+const STORE_TABS = [['td', 'tabToday', 'td'], ['fx', 'tabFix', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'], ['hks', 'tabHk', 'hks'],
+  ['ac', 'tabAct', '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'], ['qr', 'tabQr', 'qr']];
+const STORE_PAGES = STORE_TABS.concat([['pn', 'tabPunch', 'pn'], ['rq', 'tabReq', 'rq'], ['stm', 'tabStm', 'stm']]);   // titles for every page
 
 function storeShell(root, me, active, o = {}) {
-  const title = t((STORE_TABS.find((x) => x[0] === active) || [, 'tabToday'])[1]);
+  const title = t((STORE_PAGES.find((x) => x[0] === active) || [, 'tabToday'])[1]);
   const sh = mobileShell(root, { me, active, title,
     tabs: STORE_TABS.map(([id, k, ic]) => [id, t(k), ic]),
     onNav(id) {
       if (id === 'stm' && !/statement\.html$/.test(location.pathname)) { location.href = 'statement.html'; return; }
       if (id === 'qr') { location.href = 'qr.html'; return; }
-      if (o.onNav) { sh.setTitle(t(STORE_TABS.find((x) => x[0] === id)[1])); o.onNav(id); return; }
+      if (o.onNav) { sh.setTitle(t(STORE_PAGES.find((x) => x[0] === id)[1])); o.onNav(id); return; }
       if (id !== 'stm') location.href = 'store.html#' + id;
     } });
-  if (o.onLang !== false) sh.menu.appendChild(langToggle(() => o.onLang && o.onLang()));
+  // v5.9: 🔔 bell (notifications) + EN | हिं in the header, like the approved design
+  const mb = sh.header.querySelector('[data-sh="menu"]');
+  const bell = document.createElement('button'); bell.type = 'button'; bell.className = 'mbell'; bell.hidden = true; bell.setAttribute('aria-label', 'Notifications');
+  bell.innerHTML = '🔔<span class="bd" hidden></span>'; sh.header.insertBefore(bell, mb);
+  if (o.onLang !== false) { const lt = langToggle(() => o.onLang && o.onLang()); lt.classList.add('hlang'); sh.header.insertBefore(lt, mb); }
+  const panel = document.createElement('div'); panel.className = 'bellp noprint'; panel.hidden = true; sh.app.querySelector('.mstick').appendChild(panel);
+  let bellItems = [];
+  bell.addEventListener('click', (e) => { e.stopPropagation(); panel.hidden = !panel.hidden; });
+  document.addEventListener('click', (e) => { if (!panel.hidden && !panel.contains(e.target)) panel.hidden = true; });
+  panel.addEventListener('click', (e) => { const it = e.target.closest('[data-bi]'); if (!it) return; panel.hidden = true; const x = bellItems[+it.dataset.bi]; if (x && x.go) x.go(); });
+  // items: [{ ic, title, sub, tag, cls: 'red'|'amb'|'ok'|'info', go() }]
+  sh.setBell = (items) => {
+    bellItems = items || []; bell.hidden = false;
+    const n = bellItems.length, b = bell.querySelector('.bd'); b.hidden = !n; b.textContent = n;
+    const hi = lang() === 'hi';
+    panel.innerHTML = `<div class="bph">${hi ? 'सूचनाएं' : 'Notifications'}</div>` + (bellItems.map((x, i) => `<button type="button" class="bpi" data-bi="${i}"><span class="bic">${x.ic}</span>
+      <span class="bpt"><b>${esc(x.title)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${x.tag ? `<span class="tg ${x.cls || 'amb'}">${esc(x.tag)}</span>` : ''}</button>`).join('')
+      || `<div class="bpe">${hi ? 'सब ठीक है · कोई सूचना नहीं' : 'All clear · nothing pending'}</div>`);
+  };
   if (o.checkHk !== false) {   // v5.7: one check per 15 min per store (was every page open)
     const k = 'hkdot_' + me.store_code; let c = null; try { c = JSON.parse(sessionStorage.getItem(k) || 'null'); } catch (e) {}
     if (c && Date.now() - c.t < 15 * 60000) sh.setDot('hks', c.on);
