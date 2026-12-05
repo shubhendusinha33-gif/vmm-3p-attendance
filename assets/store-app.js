@@ -6,7 +6,7 @@
        checkHk (default true) calls hk_split_get and shows the amber dot on HK split when not set.
      SG_TAG(st)  status-only tag for a Security guard (P / H / A / MP / P* / IN) — never times. */
 Object.assign(I18N.en, {
-  tabToday: 'Today', tabPunch: 'Punch', tabHk: 'HK / SG count', tabReq: 'Requests', tabStm: 'Statement', tabQr: 'QR',
+  tabToday: 'Today', tabFix: 'Fix', tabPunch: 'Punch', tabHk: 'Split', tabReq: 'Requests', tabStm: 'Statement', tabQr: 'QR',
   live: 'Live', endOfDay: 'End of day', required: 'Required', notPunchedK: 'Not punched', monthToDate: 'Month to date',
   hkNotSet: 'HK split not entered. Admin set HK total = {n}.', hkEnter: 'Enter Morning / Evening split',
   statusOnly: 'status only', hrSet: '{n}-hr set', notPunchedN: '{n} not punched', notOnDuty: '{n} not on duty',
@@ -33,7 +33,7 @@ Object.assign(I18N.en, {
   refresh: 'Refresh',
 });
 Object.assign(I18N.hi, {
-  tabToday: 'आज', tabPunch: 'पंच', tabHk: 'HK / SG संख्या', tabReq: 'अनुरोध', tabStm: 'स्टेटमेंट', tabQr: 'QR',
+  tabToday: 'आज', tabFix: 'सुधार', tabPunch: 'पंच', tabHk: 'संख्या', tabReq: 'अनुरोध', tabStm: 'स्टेटमेंट', tabQr: 'QR',
   live: 'लाइव', endOfDay: 'दिन खत्म', required: 'ज़रूरत', notPunchedK: 'पंच नहीं हुआ', monthToDate: 'महीने में अब तक',
   hkNotSet: 'HK बंटवारा नहीं भरा। एडमिन ने HK कुल = {n} रखा है।', hkEnter: 'सुबह / शाम बंटवारा भरें',
   statusOnly: 'सिर्फ़ स्टेटस', hrSet: '{n} घंटे सेट', notPunchedN: '{n} ने पंच नहीं किया', notOnDuty: '{n} ड्यूटी पर नहीं',
@@ -60,7 +60,7 @@ Object.assign(I18N.hi, {
   refresh: 'रीफ़्रेश',
 });
 
-const STORE_TABS = [['td', 'tabToday', 'td'], ['pn', 'tabPunch', 'pn'], ['hks', 'tabHk', 'hks'], ['rq', 'tabReq', 'rq'], ['stm', 'tabStm', 'stm'], ['qr', 'tabQr', 'qr']];
+const STORE_TABS = [['td', 'tabToday', 'td'], ['fx', 'tabFix', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'], ['pn', 'tabPunch', 'pn'], ['hks', 'tabHk', 'hks'], ['rq', 'tabReq', 'rq'], ['stm', 'tabStm', 'stm'], ['qr', 'tabQr', 'qr']];
 
 function storeShell(root, me, active, o = {}) {
   const title = t((STORE_TABS.find((x) => x[0] === active) || [, 'tabToday'])[1]);

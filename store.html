@@ -51,6 +51,8 @@
   .rg .need{color:var(--red);font-weight:700;font-size:12.5px;margin-top:4px}
   .rg .rgf{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;padding:12px;background:var(--bg);border-top:1px solid var(--line)}
   .rg .rgf .btn{width:100%;padding:12px;font-size:15px}
+  .spst{display:inline-flex;align-items:center;gap:2px}.spst .f{width:34px;text-align:center;padding:5px 0;font-size:14px}.spst .btn{padding:3px 7px;min-width:0;font-size:13px}
+  #spBody th,#spBody td{padding:6px 4px}#spBody td:first-child,#spBody th:first-child{padding-left:8px}
 </style>
 </head>
 <body>
@@ -74,15 +76,16 @@ function buildShell() {
   paintBadge();
 }
 function go(id) {
-  if (!['td', 'pn', 'hks', 'rq'].includes(id)) id = 'td';
+  if (!['td', 'fx', 'pn', 'hks', 'rq'].includes(id)) id = 'td';
   tab = id; sh.setActive(id); sh.setTitle(t(STORE_TABS.find((x) => x[0] === id)[1]));
   if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
   render();
 }
 function render() {
   if (tab === 'td') return tdView === 'mtd' ? renderMtd() : renderToday();
+  if (tab === 'fx') return renderFix();
   if (tab === 'pn') return renderPunch();
-  if (tab === 'hks') return renderHk();
+  if (tab === 'hks') return renderSplit();
   if (tab === 'rq') return renderReq();
 }
 
@@ -104,12 +107,12 @@ async function pushOn(btn) {
   else { pushSt = await Push.state(); if (r && r.error) toast(r.error === 'DENIED' ? (lang() === 'hi' ? 'अनुमति नहीं मिली' : 'Permission not given') : errText(r.error)); }
   paintPush();
 }
-function renderToday() { _renderToday(); paintPush(); }
+function renderToday() { _renderToday(); paintPush(); paintNotes(); }
 function _renderToday() {
   const isToday = date === todayIST();
   W().innerHTML = `<div class="mrow"><input class="f" type="date" id="tdDate" value="${date}" max="${todayIST()}" aria-label="${esc(t('date'))}">
       <span class="lvz" style="margin:0"><span class="dot ${isToday ? '' : 'off'}"></span><span id="tdLive">${isToday ? esc(t('live')) + (lastRef ? ' · ' + lastRef : '') : esc(t('endOfDay'))}</span></span>
-      <button class="btn s sm" data-a="ref" title="${esc(t('refresh'))}" aria-label="${esc(t('refresh'))}">↻</button></div><div id="pushCard"></div>
+      <button class="btn s sm" data-a="ref" title="${esc(t('refresh'))}" aria-label="${esc(t('refresh'))}">↻</button></div><div id="noteCard"></div><div id="pushCard"></div>
     <div class="toolrow"><h1 class="pt">${esc(me.store_code)} · ${esc(me.store_name || '')}</h1>
       <div class="seg" id="tdShift">${[['M', 'morning'], ['E', 'evening'], ['B', 'both']].map(([v, k]) => `<button data-s="${v}" class="${shift === v ? 'on' : ''}">${esc(t(k))}</button>`).join('')}</div></div>
     <div id="tdBody" style="display:flex;flex-direction:column;gap:10px"><div class="spin"></div></div>`;
@@ -264,6 +267,98 @@ async function hkSave() {
   if (!r || !r.ok) { $('#hkSave').disabled = false; $('#hkErr').hidden = false; $('#hkErr').textContent = r && r.error === 'SUM_MISMATCH' ? t('sumMismatch', { t: r.total }) : err(r && r.error); return; }
   try { sessionStorage.removeItem('hkdot_' + me.store_code); } catch (e) {}
   toast(t('hkSaved')); day = null; renderHk();
+}
+
+/* ---------------- v5.9: notices on Today (rating pending, missed OUT to fix) ---------------- */
+let rateInfo = null, fixRows = null;
+function paintNotes() {
+  const el = document.getElementById('noteCard'); if (!el) return;
+  const hi = lang() === 'hi', bits = [];
+  if (rateInfo && rateInfo.left > 0) bits.push(`<div class="note w" style="margin-top:8px;display:flex;gap:10px;align-items:center"><span style="font-size:20px">⭐</span><div style="flex:1"><b>${hi ? `रेटिंग बाकी · ${rateInfo.left} स्टाफ़` : `Rating pending · ${rateInfo.left} staff`}</b><div class="sub">${rateInfo.can_rate ? (hi ? `कल (${fmtDay(rateInfo.date)}) के स्टाफ़ को रेट करें` : `Rate yesterday's (${fmtDay(rateInfo.date)}) staff`) : (hi ? 'SM / ASM को रेट करना है' : 'SM / ASM must rate them')}</div></div>${rateInfo.can_rate ? `<button class="btn sm" onclick="location.reload()">${hi ? 'अभी रेट करें' : 'Rate now'}</button>` : ''}</div>`);
+  const fx = (fixRows || []).filter((x) => !x.req);
+  if (fx.length) bits.push(`<div class="note r" style="margin-top:8px;display:flex;gap:10px;align-items:center"><span style="font-size:20px">⏱️</span><div style="flex:1"><b>${hi ? `${fx.length} स्टाफ़ का OUT छूटा` : `${fx.length} staff missed OUT`}</b><div class="sub">${hi ? 'ठीक नहीं किया तो फ़ाइनल रिपोर्ट में Absent गिने जाएंगे' : 'If not fixed they count as absent in the final report'}</div></div><button class="btn sm" data-a="go" data-to="fx">${hi ? 'ठीक करें' : 'Fix now'}</button></div>`);
+  el.innerHTML = bits.join('');
+}
+async function loadFixCount() {
+  const r = await rpc('store_fix_list', { p_token: me.token });
+  if (r && r.ok) { fixRows = r.rows; fixMeta = r; if (sh) sh.setBadge('fx', r.rows.filter((x) => !x.req).length); paintNotes(); }
+  return r;
+}
+
+/* ---------------- v5.9: Fix mis-punch ---------------- */
+let fixMeta = null;
+const FIX_WHY = [['Forgot to punch OUT', 'OUT पंच भूल गए'], ['Phone off / no battery', 'फ़ोन बंद / बैटरी खत्म'], ['Network down', 'नेटवर्क नहीं'], ['Left early (approved)', 'जल्दी गए (मंज़ूरी से)'], ['Other', 'अन्य']];
+async function renderFix() {
+  const hi = lang() === 'hi';
+  W().innerHTML = `<h1 class="pt">${hi ? 'मिस-पंच ठीक करें' : 'Fix mis-punch'}</h1><div id="fxBody"><div class="spin"></div></div>`;
+  const r = await loadFixCount();
+  if (tab !== 'fx' || !$('#fxBody')) return;
+  if (!r || !r.ok) { $('#fxBody').innerHTML = `<div class="note r">${esc(err(r && r.error))}</div>`; return; }
+  const can = !Session.isView();
+  const card = (x) => {
+    const miss = x.last_kind === 'IN' ? 'OUT' : 'IN';
+    const st = x.req === 'pending' ? `<span class="tg amb">${hi ? 'AM के पास' : 'With AM'}</span>` : x.req === 'approved' ? `<span class="tg ok">${hi ? 'ठीक हुआ' : 'Fixed'}</span>` : x.req === 'rejected' ? `<span class="tg red">${hi ? 'रिजेक्ट' : 'Rejected'}</span>` : '';
+    const form = !x.req && can ? `<div class="frm" style="margin-top:8px"><label>${hi ? `असल ${miss} समय` : `Actual ${miss} time`}<input class="f" type="time" id="fxT${x.id}_${x.d}"></label>
+        <label>${esc(t('reason'))}<select class="f" id="fxR${x.id}_${x.d}">${FIX_WHY.map(([e, h]) => `<option value="${esc(e)}">${esc(hi ? h : e)}</option>`).join('')}</select></label>
+        <label>&nbsp;<button class="btn ${x.direct ? '' : 's'}" data-a="fxsave" data-id="${x.id}" data-d="${x.d}">${x.direct ? (hi ? `${miss} सेव करें` : `Save ${miss}`) : (hi ? 'AM को भेजें' : 'Request AM')}</button></label></div>` : '';
+    return `<div class="post" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><span><b>${esc(x.name)}</b> <small>· ${esc(cn(x.cat))}${x.brand ? ' · ' + esc(x.brand) : ''} · ${esc(fmtDay(x.d))}</small><br>
+      <small>IN ${esc(x.first_in || '—')} · <span style="color:var(--red);font-weight:700">${miss} —</span></small></span>${st}</div>${form}</div>`;
+  };
+  const dir = r.rows.filter((x) => x.direct), old = r.rows.filter((x) => !x.direct);
+  $('#fxBody').innerHTML = `<div class="note w"><b>${hi ? 'कल का' : 'Yesterday'}:</b> ${hi ? 'खुद ठीक करें, तुरंत सेव।' : 'fix it yourself, saved at once.'}<br><b>${hi ? '2 दिन या पुराना / सिक्योरिटी' : '2 days or older / Security'}:</b> ${hi ? 'AM / RLPO को मंज़ूरी के लिए जाता है।' : 'goes to AM / RLPO for approval.'}<br>${hi ? 'OUT नहीं = फ़ाइनल रिपोर्ट में Absent।' : 'No OUT = counted absent in the final report.'}</div>
+    <div class="card"><h2>${hi ? 'कल · खुद ठीक करें' : 'Yesterday · fix directly'} <small style="color:var(--mut)">${dir.filter((x) => !x.req).length}</small></h2><div class="dlist">${dir.map(card).join('') || `<div class="sub">${esc(t('noneYet'))}</div>`}</div></div>
+    <div class="card"><h2>${hi ? 'पुराने / सिक्योरिटी · AM / RLPO को' : 'Older / Security · needs AM / RLPO'} <small style="color:var(--mut)">${old.filter((x) => !x.req).length}</small></h2><div class="dlist">${old.map(card).join('') || `<div class="sub">${esc(t('noneYet'))}</div>`}</div></div>`;
+}
+async function fxSave(b) {
+  const id = b.dataset.id, d = b.dataset.d, tm = $(`#fxT${id}_${d}`).value, why = $(`#fxR${id}_${d}`).value;
+  if (!tm) { toast(lang() === 'hi' ? 'समय भरें' : 'Enter the time'); return; }
+  b.disabled = true;
+  const r = await rpc('store_fix_punch', { p_token: me.token, p_associate: Number(id), p_date: d, p_time: tm, p_reason: why });
+  if (!r || !r.ok) { b.disabled = false; toast(err(r && r.error)); return; }
+  toast(r.direct ? (lang() === 'hi' ? `${r.kind} सेव हुआ` : `${r.kind} saved`) : (lang() === 'hi' ? 'AM को भेजा गया' : 'Sent to AM')); day = null; renderFix();
+}
+
+/* ---------------- v5.9: Split (every dept / brand, ± budget, never 0) ---------------- */
+let sp = null;
+async function renderSplit() {
+  const hi = lang() === 'hi';
+  W().innerHTML = `<h1 class="pt">${hi ? 'स्टाफ़ संख्या (स्प्लिट)' : 'Staff split'} · ${esc(me.store_code)}</h1><div id="spBody"><div class="spin"></div></div>`;
+  const r = await rpc('split_get', { p_token: me.token });
+  if (tab !== 'hks' || !$('#spBody')) return;
+  if (!r || !r.ok) { $('#spBody').innerHTML = `<div class="note r">${esc(err(r && r.error))}</div>`; return; }
+  sp = r; const can = r.can_edit && !Session.isView();
+  const two = (x) => x.cat === 'HK' || x.cat === 'SEC' || x.bud_e > 0 || x.e > 0;
+  const step = (i, k, v) => `<span class="spst"><button type="button" class="btn s sm" data-a="spstep" data-i="${i}" data-k="${k}" data-d="-1" ${can ? '' : 'disabled'}>−</button><input class="f spn" type="number" inputmode="numeric" min="0" max="99" data-i="${i}" data-k="${k}" value="${v}" ${can ? '' : 'disabled'}><button type="button" class="btn s sm" data-a="spstep" data-i="${i}" data-k="${k}" data-d="1" ${can ? '' : 'disabled'}>+</button></span>`;
+  $('#spBody').innerHTML = `<div class="note i">${hi ? 'बजट HO तय करता है। आप अपनी संख्या बजट से <b>कम या ज़्यादा</b> रख सकते हैं, पर <b>0 नहीं</b>। % और गैप आपकी संख्या पर गिने जाते हैं। हर बदलाव AM को दिखता है।' : 'HO sets the budget. You can set your own count <b>above or below</b> budget, but <b>never 0</b>. % and gap are worked out on your count. Every change is logged and AM can see it.'}</div>
+    <div class="card"><div class="tw"><table><thead><tr><th class="l">${hi ? 'विभाग' : 'Dept'}</th><th>${hi ? 'बजट' : 'BUD'}</th><th style="text-align:center">${esc(t('morning'))}</th><th style="text-align:center">${esc(t('evening'))}</th></tr></thead><tbody>
+      ${r.rows.map((x, i) => `<tr><td class="l"><b>${esc(cn(x.cat))}</b>${x.brand ? `<br><small>${esc(x.brand)}</small>` : ''}<br><small>${hi ? 'कुल' : 'Total'} <b id="spT${i}">${x.m + x.e}</b> <span id="spD${i}"></span></small>${x.set ? '' : `<br><small style="color:var(--amb)">${hi ? 'अभी बजट पर' : 'on budget'}</small>`}</td><td>${x.bud_m + x.bud_e}</td>
+        <td style="text-align:center">${step(i, 'm', x.m)}</td><td style="text-align:center">${two(x) ? step(i, 'e', x.e) : `<small style="color:var(--mut)">—</small>`}</td></tr>`).join('')}</tbody></table></div>
+      ${can ? `<div class="frm" style="margin-top:10px"><label>${esc(t('reason'))}<input class="f" id="spWhy" placeholder="${hi ? 'जैसे: सेल वीकेंड, नया फ़्लोर' : 'e.g. sale weekend, new floor'}"></label><label>&nbsp;<button class="btn" data-a="spsave" id="spSave">${hi ? 'सेव करें' : 'Save split'}</button></label></div><div class="note r" id="spErr" hidden style="margin-top:8px"></div>` : ''}</div>
+    <div class="card"><h2>${esc(t('hkHistory'))}</h2>${r.history.length ? `<div class="tw"><table class="hist"><thead><tr><th class="l">${hi ? 'विभाग' : 'Dept'}</th><th>${esc(t('morning'))}</th><th>${esc(t('evening'))}</th><th class="l">${esc(t('setBy'))}</th></tr></thead><tbody>
+      ${r.history.map((h) => `<tr><td class="l">${esc(cn(h.cat))}${h.brand ? ' · ' + esc(h.brand) : ''}<br><small>${esc(h.reason || '')}</small></td><td>${h.m}</td><td>${h.e}</td><td class="l">${esc(h.by || '')}<br><small>${esc(h.at || '')}</small></td></tr>`).join('')}</tbody></table></div>` : `<div class="sub">${esc(t('noneYet'))}</div>`}</div>`;
+  spPaint();
+}
+function spVal(i, k) { const el = document.querySelector(`.spn[data-i="${i}"][data-k="${k}"]`); return el ? Math.max(0, Number(el.value || 0)) : 0; }
+function spStep(b) { const el = document.querySelector(`.spn[data-i="${b.dataset.i}"][data-k="${b.dataset.k}"]`); if (!el) return; el.value = Math.min(99, Math.max(0, Number(el.value || 0) + Number(b.dataset.d))); spPaint(); }
+function spPaint() {
+  if (!sp) return; let bad = 0;
+  sp.rows.forEach((x, i) => { const tot = spVal(i, 'm') + spVal(i, 'e'), bud = x.bud_m + x.bud_e, d = tot - bud;
+    const T = document.getElementById('spT' + i), Dd = document.getElementById('spD' + i); if (!T) return;
+    T.textContent = tot; T.style.color = tot < 1 ? 'var(--red)' : '';
+    Dd.textContent = tot < 1 ? (lang() === 'hi' ? '0 नहीं' : 'not 0') : d ? (d > 0 ? '+' : '') + d + ' vs bud' : ''; Dd.style.color = tot < 1 || d < 0 ? 'var(--red)' : 'var(--ok)';
+    if (tot < 1) bad++; });
+  const s = document.getElementById('spSave'); if (s) s.disabled = bad > 0;
+}
+async function spSave(b) {
+  const why = ($('#spWhy').value || '').trim(), E = $('#spErr');
+  if (why.length < 3) { E.hidden = false; E.textContent = lang() === 'hi' ? 'कारण लिखें' : 'Write a reason'; return; }
+  const items = sp.rows.map((x, i) => ({ cat: x.cat, brand: x.brand, m: spVal(i, 'm'), e: spVal(i, 'e') })).filter((it, i) => it.m !== sp.rows[i].m || it.e !== sp.rows[i].e || !sp.rows[i].set);
+  if (!items.length) { toast(lang() === 'hi' ? 'कुछ नहीं बदला' : 'Nothing changed'); return; }
+  b.disabled = true;
+  const r = await rpc('split_set', { p_token: me.token, p_items: items, p_reason: why });
+  if (!r || !r.ok) { b.disabled = false; E.hidden = false; E.textContent = r && r.error === 'SPLIT_ZERO' ? (lang() === 'hi' ? 'कोई भी विभाग 0 नहीं हो सकता' : 'No department can be 0') : err(r && r.error); return; }
+  try { sessionStorage.removeItem('hkdot_' + me.store_code); } catch (e) {}
+  toast(lang() === 'hi' ? 'संख्या सेव हुई' : `Split saved · ${r.saved} rows`); day = null; renderSplit();
 }
 
 /* ---------------- Requests ---------------- */
@@ -547,6 +642,9 @@ function wire() {
     else if (a === 'actsave') actSave(b);
     else if (a === 'pncat') { pnCat = b.dataset.c; $$('#pnCats .pill').forEach((p) => p.classList.toggle('on', p === b)); $('#pnRoster').innerHTML = '<div class="spin"></div>'; loadRoster(); }
     else if (a === 'hksave') hkSave();
+    else if (a === 'fxsave') fxSave(b);
+    else if (a === 'spsave') spSave(b);
+    else if (a === 'spstep') spStep(b);
     else if (a === 'rqsend') rqSend();
     else if (a === 'pushon') pushOn(b);
     else if (a === 'cxok' || a === 'cxno') cxDecide(b.dataset.id, a === 'cxok', b);
@@ -563,7 +661,7 @@ function wire() {
     else if (id === 'rqT') paintReqForm(e.target.value);
     else if (id === 'rqW' && $('#rqT').value === 'staff') paintReqForm('staff');
   });
-  document.addEventListener('input', (e) => { if (e.target.id === 'hkM' || e.target.id === 'hkE') hkSum(); });
+  document.addEventListener('input', (e) => { if (e.target.id === 'hkM' || e.target.id === 'hkE') hkSum(); if (e.target.classList.contains('spn')) spPaint(); });
   window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h && h !== tab) { if (h === 'stm' || h === 'qr') return; tdView = 'day'; go(h); } });
 }
 
@@ -646,13 +744,15 @@ function ratingGate(rp) {
 
 (async function init() {
   me = await requireSession(['store']); if (!me) return;
-  const h = location.hash.slice(1); tab = ['td', 'pn', 'hks', 'rq'].includes(h) ? h : 'td';
+  const h = location.hash.slice(1); tab = ['td', 'fx', 'pn', 'hks', 'rq'].includes(h) ? h : 'td';
   const bootDay = todayIST();
   // v5.5: SM / ASM must rate yesterday's staff before the app opens (DM Apps and view-as are not blocked)
   const rp = await rpc('rating_pending', { p_token: me.token });
   if (rp && rp.ok && rp.need) await ratingGate(rp);
+  rateInfo = rp && rp.ok ? rp : null;
   const hg = await rpc('hk_split_get', { p_token: me.token });
-  if (hg && hg.ok && hg.need_today) await hkGate(hg);
+  if (hg && hg.ok && hg.need_today) { const sp = await rpc('split_get', { p_token: me.token });   // v5.9: a store split for HK replaces the daily HK gate
+    if (!(sp && sp.ok && (sp.rows || []).some((x) => x.cat === 'HK' && x.set))) await hkGate(hg); }
   buildShell();
   Idle.start({ minutes: me.idle_min || 60 });
   // v5.4 punch alerts: phone push (consent) + in-page pop-up/sound while the app is open (skipped when push is on, to avoid double alerts)
@@ -664,6 +764,7 @@ function ratingGate(rp) {
   wire();
   go(tab);
   if (tab !== 'hks') loadHk();
+  loadFixCount();
   // refresh Today every 2 min while someone is using the page (so the store lock can still auto-release)
   ['click', 'touchstart', 'keydown', 'scroll'].forEach((ev) => addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
   setInterval(() => { if (todayIST() !== bootDay && !document.querySelector('.ov')) { location.reload(); return; } }, 60000);   // new day → rating check again
