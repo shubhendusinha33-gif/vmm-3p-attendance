@@ -73,6 +73,7 @@ const err = (e) => (ERR[e] ? ERR[e]() : errText(e));
 function buildShell() {
   sh = storeShell('#root', me, tab, { onNav: (id) => { tdView = 'day'; go(id); }, onLang: () => { buildShell(); render(); }, checkHk: false });
   if (hk) sh.setDot('hks', hk.has_hk && !hk.set);
+  if (fixRows) sh.setBadge('fx', fixRows.filter((x) => !x.req).length);   // keep the Fix count after a language switch
   paintBadge(); paintBell();
 }
 function go(id) {
