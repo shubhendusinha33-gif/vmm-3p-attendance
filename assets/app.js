@@ -28,7 +28,7 @@ const CONFIG = {
   url: 'https://phyllziizajuphenpwxz.supabase.co',
   key: 'sb_publishable_KRASYzbWRPYoKzJItq-Gqw_zLwUvnX-',
   vapid: 'BAsbkygj12e9BqLRrc_h-9xIjkGgFgwX3vItu4s5c4lyPLVYISZYpoClWcmXZe2nKLtZC5SR_vsKw0TGK3ANUIg',   // web push public key
-  version: 'v5',
+  version: 'v5.9',
   policy: '2026-11-v2',   // bump when the privacy text changes: everyone is asked again
 };
 
@@ -854,29 +854,35 @@ function appShell(root, o = {}) {
   root = _pinEl(root) || document.body;
   const me = o.me || {}, who = _shellWho(me, o);
   let active = o.active;
-  const btn = (x) => `<button type="button" class="nav${x[0] === active ? ' on' : ''}" data-nav="${esc(x[0])}" title="${esc(x[1])}">${icon(x[2] || x[0])}<span class="lbl2">${esc(x[1])}</span>${x[3] ? `<span class="bd">${esc(x[3])}</span>` : ''}</button>`;
-  const nav = o.nav || [], adm = o.adminNav || [];
-  root.innerHTML = `<div class="shell"><aside class="side noprint">
-    <div class="brand"><span class="lg"><img src="assets/logo.png" alt="VMM"></span><div><b>3rd Party Attendance</b><small>Control Tower</small></div></div>
-    ${nav.map(btn).join('')}${adm.length ? `<div class="grp">Admin</div>${adm.map(btn).join('')}` : ''}
-    <div class="who"><b>${esc(who.name)}</b><span>${esc(who.scope)}</span><br><select data-sh="theme" class="wsel" title="${esc(t('theme'))}" aria-label="${esc(t('theme'))}">${Theme.options()}</select><br><button type="button" data-sh="dark"></button> <button type="button" data-sh="pin">${esc(t('changePin'))}</button> <button type="button" data-sh="out">${esc(t('logout'))}</button></div>
-  </aside><main class="shmain"><div class="bar noprint"><span class="crumb">${esc(who.scope)} › <b data-sh-title>${esc(o.title || '')}</b></span></div><div class="wrap"></div><p class="foot noprint">${credit()}</p></main></div>`;
-  const shell = root.querySelector('.shell'), side = shell.querySelector('.side'), main = shell.querySelector('main');
+  const nav = o.nav || [], adm = o.adminNav || [], isAdm = (id) => adm.some((x) => x[0] === id);
+  // v5.9 MCT layout: gradient header · navy tabs · Admin sub-tabs (shown on an Admin page)
+  const tab = (x) => `<button type="button" class="tb${x[0] === active ? ' on' : ''}" data-nav="${esc(x[0])}" title="${esc(x[1])}">${esc(x[1])}${x[3] ? `<span class="bd">${esc(x[3])}</span>` : ''}</button>`;
+  root.innerHTML = `<div class="shell mct"><header class="mtop noprint"><span class="lg"><img src="assets/logo.png" alt="VMM"></span>
+      <div class="mttl"><b>3rd Party Attendance · Control Tower</b><small>${esc(who.scope)} · <span data-sh-title>${esc(o.title || '')}</span></small></div><span class="sp"></span>
+      <div class="mwho"><span class="av">${esc(String(me.name || '?').trim().charAt(0).toUpperCase())}</span><div><b>${esc(me.name || '')}</b><small>${esc(roleLabel(me.role))}</small></div></div>
+      <select data-sh="theme" class="mchip" title="${esc(t('theme'))}" aria-label="${esc(t('theme'))}">${Theme.options()}</select>
+      <button type="button" class="mchip" data-sh="dark"></button><button type="button" class="mchip" data-sh="pin">${esc(t('changePin'))}</button><button type="button" class="mchip" data-sh="out">⏻ ${esc(t('logout'))}</button></header>
+    <nav class="mtabs noprint">${nav.map(tab).join('')}${adm.length ? `<button type="button" class="tb${isAdm(active) ? ' on' : ''}" data-admtab="1">Admin &amp; Masters ▾</button>` : ''}</nav>
+    ${adm.length ? `<nav class="msub noprint"${isAdm(active) ? '' : ' hidden'}>${adm.map(tab).join('')}</nav>` : ''}
+    <main class="shmain"><div class="bar noprint"><span class="crumb">${esc(who.scope)} › <b data-sh-title>${esc(o.title || '')}</b></span></div><div class="wrap"></div><p class="foot noprint">${credit()}</p></main></div>`;
+  const shell = root.querySelector('.shell'), side = shell, main = shell.querySelector('main'), sub = shell.querySelector('.msub'), admBtn = shell.querySelector('[data-admtab]');
   const api = {
     shell, side, main, bar: main.querySelector('.bar'), wrap: main.querySelector('.wrap'),
-    setActive(id) { active = id; side.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === id)); },
+    setActive(id) { active = id; shell.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === id));
+      if (admBtn) { admBtn.classList.toggle('on', isAdm(id)); if (sub) sub.hidden = !isAdm(id); } },
     setBadge(id, n) {
-      const b = side.querySelector(`[data-nav="${CSS.escape(id)}"]`); if (!b) return;
-      let s = b.querySelector('.bd'); if (!n) { if (s) s.remove(); return; }
-      if (!s) { s = document.createElement('span'); s.className = 'bd'; b.appendChild(s); } s.textContent = n;
+      shell.querySelectorAll(`[data-nav="${CSS.escape(id)}"]`).forEach((b) => {
+        let s = b.querySelector('.bd'); if (!n) { if (s) s.remove(); return; }
+        if (!s) { s = document.createElement('span'); s.className = 'bd'; b.appendChild(s); } s.textContent = n; });
     },
-    setTitle(title) { const e = api.bar.querySelector('[data-sh-title]'); if (e) e.textContent = title; if (title) document.title = `${title} · 3rd Party Attendance`; },
+    setTitle(title) { shell.querySelectorAll('[data-sh-title]').forEach((e) => { e.textContent = title; }); if (title) document.title = `${title} · 3rd Party Attendance`; },
   };
-  side.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-nav]'); if (!b) return;
+  shell.addEventListener('click', (e) => {
+    if (e.target.closest('[data-admtab]')) { if (sub) sub.hidden = !sub.hidden; return; }
+    const b = e.target.closest('[data-nav]'); if (!b || !shell.querySelector('.mtop').parentNode.contains(b) || b.closest('.shmain')) return;
     api.setActive(b.dataset.nav); if (o.onNav) o.onNav(b.dataset.nav);
   });
-  _shellActions(side, me)();
+  _shellActions(shell.querySelector('.mtop'), me)();
   if (o.title) api.setTitle(o.title);
   return api;
 }

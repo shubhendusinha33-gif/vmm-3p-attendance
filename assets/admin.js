@@ -440,7 +440,7 @@
     const filtered = () => { const q = st.q.toLowerCase(); return tabRows().filter((r) => (!st.ven || (r.vendor || '') === st.ven) && (!q || `${r.store_code} ${sName(r.store_code)} ${r.vendor || ''} ${r.brand || ''}`.toLowerCase().includes(q))); };
     root.innerHTML = `<div class="toolrow"><div><h1 class="pt">Manpower Master</h1><div class="sub">Required people per store. Every save is a new version from its effective date; past days keep the old numbers.</div></div>
       <span class="acts"><label class="sub" style="margin:0;display:flex;gap:6px;align-items:center">Effective from <input class="f" type="date" data-r="eff" value="${st.eff}"></label>
-      <button type="button" class="btn s" data-a="tpl">⬇ Template</button>${fileBtn('⬆ Upload Excel', 'mp')}<button type="button" class="btn s" data-a="exp">⬇ Export</button><button type="button" class="btn" data-a="add">+ Add row</button></span></div>
+      <button type="button" class="btn r" data-a="miss" title="Stores where a dept has fewer staff than required">⚠ Missing staff</button><button type="button" class="btn s" data-a="tpl">⬇ Template</button>${fileBtn('⬆ Upload Excel', 'mp')}<button type="button" class="btn s" data-a="exp">⬇ Export</button><button type="button" class="btn" data-a="add">+ Add row</button></span></div>
       <div data-r="imp"></div><div data-r="res"></div>
       <div class="card"><div class="tabs" data-r="tabs"></div><div class="note" style="margin-top:8px" data-r="note"></div>
         <div class="toolrow" style="margin-top:8px"><span class="sub" style="margin:0" data-r="cnt"></span><span class="acts"><select data-r="ven" aria-label="Vendor"></select><input class="f" type="search" data-r="q" placeholder="Search store / vendor / brand" style="width:240px"></span></div>
@@ -542,7 +542,46 @@
       if (b.dataset.a === 'tpl') downloadXlsx(TPL[K](), `Manpower_${c.id}_template.xlsx`, c.id);
       if (b.dataset.a === 'exp') downloadXlsx(filtered().map(EXP[K]), `Manpower_${c.id}_${todayIST()}.xlsx`, c.id);
       if (b.dataset.a === 'add') edit(null);
+      if (b.dataset.a === 'miss') missing();
     });
+    // v5.9: where a dept is missing staff (required > staff who punched in 30 days) · template = one line per missing person · upload adds staff
+    async function missing() {
+      const ms = { q: '', cat: '', rows: null };
+      const md = modal(`<div class="hd"><div><h3 style="margin:0">⚠ Missing staff</h3><div class="sub">Required (store split) vs staff who punched in the last 30 days. Fill names in the template and upload to add staff.</div></div>
+        <span class="ftl"><button type="button" class="btn s sm" data-m="tpl">⬇ Template (missing only)</button>${fileBtn('⬆ Upload staff', 'ms')}<button type="button" class="btn s sm" data-close>✕</button></span></div>
+        <div class="toolrow" style="margin-top:8px"><span class="ftl"><input class="f" type="search" data-m="q" placeholder="🔍 Store code / name / AM" style="width:220px"><select data-m="cat" aria-label="Dept"><option value="">All depts</option>${cats.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></span><span class="sub" style="margin:0" data-m="cnt"></span></div>
+        <div data-m="res"></div><div class="tw" style="max-height:60vh;overflow:auto;margin-top:8px" data-m="tb">${SPIN}</div>`);
+      md.style.maxWidth = '1000px'; md.style.width = '100%';
+      const M = (k) => md.querySelector(`[data-m="${k}"]`);
+      const cnm = (id) => (cats.find((c) => c.id === id) || {}).name || id;
+      const list = () => { const q = ms.q.toLowerCase(); return (ms.rows || []).filter((r) => (!ms.cat || r.cat === ms.cat) && (!q || `${r.store} ${r.name || ''} ${r.am || ''} ${r.zfm || ''}`.toLowerCase().includes(q))); };
+      const paintM = () => { const L = list();
+        M('cnt').textContent = `${L.length} line${L.length === 1 ? '' : 's'} · ${L.reduce((a, r) => a + r.miss, 0)} people missing`;
+        M('tb').innerHTML = `<table><thead><tr><th class="l">ZFM</th><th class="l">AM</th><th class="l">Store</th><th class="l">Dept</th><th class="l">Brand / Vendor</th><th>Required</th><th>Staff</th><th>Missing</th></tr></thead><tbody>
+          ${L.slice(0, 500).map((r) => `<tr><td class="l">${esc(r.zfm || '—')}</td><td class="l">${esc(r.am || '—')}</td><td class="l"><b>${esc(r.store)}</b> ${esc(r.name || '')}</td><td class="l">${esc(cnm(r.cat))}</td><td class="l">${esc(r.brand || r.vendor || '—')}</td><td>${r.req}</td><td>${r.staff}</td><td><b style="color:var(--red)">${r.miss}</b></td></tr>`).join('')
+          || '<tr><td class="l" colspan="8" style="color:var(--mut)">No missing staff 🎉</td></tr>'}</tbody></table>`; };
+      const loadM = async () => { const r = await rpc('admin_mp_missing', { p_token: me.token, p_days: 30 }); if (!r || !r.ok) { M('tb').innerHTML = `<div class="note r">${esc(eText(r && r.error))}</div>`; return; } ms.rows = r.rows; paintM(); };
+      md.addEventListener('input', (e) => { if (e.target === M('q')) { ms.q = e.target.value.trim(); paintM(); } });
+      md.addEventListener('change', async (e) => {
+        if (e.target === M('cat')) { ms.cat = e.target.value; return paintM(); }
+        if (!e.target.matches('[data-up="ms"]')) return;
+        const f = await readSheet(e.target); if (!f) return;
+        const rowsIn = f.rows.map((r) => ({ store: g(r, 'store', 'store_code').toUpperCase(), cat: (g(r, 'dept_id', 'cat', 'category', 'dept') || '').toUpperCase(), brand: g(r, 'brand'), vendor: g(r, 'vendor'), name: g(r, 'name', 'staff_name') }))
+          .filter((r) => r.name);
+        if (!rowsIn.length) return toast('No names filled in the file', 4000);
+        M('res').innerHTML = `<div class="note">Adding ${rowsIn.length} staff…</div>`;
+        const r = await rpc('admin_assoc_add', { p_token: me.token, p_rows: rowsIn });
+        M('res').innerHTML = r && r.ok ? resLine({ at: nowHM(), a: r.added, errs: (r.errors || []), msg: `${f.name}${r.skipped ? ` · ${r.skipped} already there (skipped)` : ''}` }) : `<div class="note r">${esc(eText(r && r.error))}</div>`;
+        if (r && r.ok) loadM();
+      });
+      md.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-m="tpl"]')) return;
+        const out = []; list().forEach((r) => { for (let i = 0; i < r.miss; i++) out.push({ ZFM: r.zfm || '', AM: r.am || '', Store: r.store, 'Store name': r.name || '', 'Dept ID': r.cat, Dept: cnm(r.cat), Brand: r.brand || '', Vendor: r.vendor || '', Name: '' }); });
+        if (!out.length) return toast('Nothing missing');
+        downloadXlsx(out, `Missing_staff_${todayIST()}.xlsx`, 'Missing staff');
+      });
+      loadM();
+    }
     root.addEventListener('input', (e) => { if (e.target === R('q')) { st.q = e.target.value.trim(); st.page = 1; clearTimeout(st.tq); st.tq = setTimeout(paint, 150); } });
     root.addEventListener('change', async (e) => {
       if (pagerEvent(e, st, filtered().length)) return paint();
@@ -808,20 +847,30 @@
     const cn = (id) => (cats.find((c) => c.id === id) || {}).name || id;
     const ho = () => users.filter((u) => u.role === 'hodept');
     root.innerHTML = `<div class="toolrow"><div><h1 class="pt">HO Dept Master</h1><div class="sub">Each HO department sees only its own categories. HO users log in with their <b>mail id</b> + Department + PIN.</div></div>
-      <span class="acts"><button type="button" class="btn s" data-a="tpl">⬇ Template</button>${fileBtn('⬆ Upload Excel', 'ho')}<button type="button" class="btn s" data-a="exp">⬇ Export</button><button type="button" class="btn" data-a="add">+ Add department</button></span></div>
+      <span class="acts"><button type="button" class="btn s" data-a="tpl">⬇ Template</button>${fileBtn('⬆ Upload Excel', 'ho')}<button type="button" class="btn s" data-a="exp">⬇ Export</button><button type="button" class="btn r" data-a="delsel" hidden>🗑 Delete selected</button><button type="button" class="btn" data-a="add">+ Add department</button></span></div>
       <div data-r="imp"></div><div data-r="res"></div>
-      <div class="card"><div class="tw"><table><thead><tr><th class="l">Department</th><th class="l">Categories it sees</th><th>Users</th><th class="l">Status</th><th class="l"></th></tr></thead><tbody data-r="tb"></tbody></table></div></div>
+      <div class="card"><div class="tw"><table><thead><tr><th style="width:28px"><input type="checkbox" data-chkall aria-label="Select all"></th><th class="l">Department</th><th class="l">Categories it sees</th><th>Users</th><th class="l">Status</th><th class="l"></th></tr></thead><tbody data-r="tb"></tbody></table></div></div>
       <div class="card"><div class="hd"><h2>HO Dept users</h2><span class="sub">✉ downloads the invite .eml (with a setup code when no PIN yet)</span></div><div class="tw"><table><thead><tr><th class="l">Name</th><th class="l">Mail id (login)</th><th class="l">Dept</th><th class="l">PIN</th><th class="l">Last login</th><th class="l"></th></tr></thead><tbody data-r="us"></tbody></table></div></div>`;
     const R = (k) => root.querySelector(`[data-r="${k}"]`);
     function paint() {
-      R('tb').innerHTML = depts.map((d) => `<tr><td class="l"><b>${esc(d.name)}</b></td><td class="l">${(d.category_ids || []).map((c) => `<span class="tg info">${esc(cn(c))}</span>`).join(' ') || '<span class="tg amb">none yet</span>'}</td>
+      R('tb').innerHTML = depts.map((d) => `<tr><td><input type="checkbox" data-chk="${d.id}" aria-label="Select"></td><td class="l"><b>${esc(d.name)}</b></td><td class="l">${(d.category_ids || []).map((c) => `<span class="tg info">${esc(cn(c))}</span>`).join(' ') || '<span class="tg amb">none yet</span>'}</td>
         <td>${ho().filter((u) => u.dept === d.name).length}</td><td class="l"><span class="tg ${d.active === false ? 'grey' : 'ok'}">${d.active === false ? 'Off' : 'Active'}</span></td>
-        <td class="l"><button type="button" class="btn s sm" data-ed="${d.id}">✎ Edit</button></td></tr>`).join('') || '<tr><td class="l" colspan="5" style="color:var(--mut)">No departments yet</td></tr>';
+        <td class="l"><button type="button" class="btn s sm" data-ed="${d.id}">✎ Edit</button> <button type="button" class="btn ghost sm" data-del="${d.id}" title="Delete">🗑</button></td></tr>`).join('') || '<tr><td class="l" colspan="6" style="color:var(--mut)">No departments yet</td></tr>';
       R('us').innerHTML = ho().map((u) => `<tr><td class="l"><b>${esc(u.name)}</b></td><td class="l">${esc(u.email || u.emp_code)}</td><td class="l">${esc(u.dept || '—')}</td><td class="l">${pinTag(u)}</td><td class="l">${esc(u.last_login || '—')}</td>
         <td class="l">${(u.pin_set || u.locked) && u.active ? `<button type="button" class="btn ghost sm" data-reset="${esc(u.emp_code)}">Reset PIN</button> ` : ''}${u.active ? `<button type="button" class="btn ghost sm" data-inv="${esc(u.emp_code)}">✉ Invite</button>` : ''}</td></tr>`).join('')
         || '<tr><td class="l" colspan="6" style="color:var(--mut)">No HO users yet: ✎ Edit a department → Person name + Mail id, or Users &amp; PIN → + Add user.</td></tr>';
     }
-    async function reload() { drop('users', 'departments'); await load(); paint(); }
+    async function reload() { drop('users', 'departments'); await load(); paint(); selBtn(); }
+    // v5.9: single / multi delete · its HO users are switched Off (not deleted)
+    const selBtn = () => { const n = root.querySelectorAll('[data-chk]:checked').length, b = root.querySelector('[data-a="delsel"]'); if (b) { b.hidden = !n; b.textContent = `🗑 Delete selected (${n})`; } };
+    root.addEventListener('change', (e) => { if (e.target.matches('[data-chkall]')) root.querySelectorAll('[data-chk]').forEach((c) => { c.checked = e.target.checked; }); if (e.target.matches('[data-chk],[data-chkall]')) selBtn(); });
+    async function delDepts(ids) {
+      if (!ids.length) return;
+      const names = depts.filter((d) => ids.includes(d.id)).map((d) => d.name), nu = ho().filter((u) => names.includes(u.dept)).length;
+      if (!window.confirm(`Delete ${names.length} department${names.length === 1 ? '' : 's'}: ${names.join(', ')}?${nu ? `\n${nu} HO user(s) will be switched Off.` : ''}\nThis cannot be undone.`)) return;
+      const r = await rpc('admin_dept_delete', { p_token: me.token, p_ids: ids });
+      if (r && r.ok) { toast(`Deleted ${r.deleted}${r.users_off ? ` · ${r.users_off} user(s) Off` : ''}`); await reload(); } else toast(eText(r && r.error), 4000);
+    }
     function edit(d) {
       formModal(d ? `✎ ${d.name}` : '+ Add department', [
         { k: 'name', label: 'Department name', v: d ? d.name : '' },
@@ -853,6 +902,8 @@
     }
     root.addEventListener('click', async (e) => {
       const ed = e.target.closest('[data-ed]'); if (ed) return edit(depts.find((d) => String(d.id) === ed.dataset.ed));
+      const dl = e.target.closest('[data-del]'); if (dl) return delDepts([Number(dl.dataset.del)]);
+      if (e.target.closest('[data-a="delsel"]')) return delDepts([...root.querySelectorAll('[data-chk]:checked')].map((c) => Number(c.dataset.chk)));
       const rs = e.target.closest('[data-reset]'); if (rs) return resetPin(rs, reload);
       const iv = e.target.closest('[data-inv]'); if (iv) { iv.disabled = true; const u = users.find((x) => x.emp_code === iv.dataset.inv); if (await inviteEml(u)) { u.has_code = u.has_code || !u.pin_set; paint(); } else iv.disabled = false; return; }
       const b = e.target.closest('[data-a]'); if (!b) return;
@@ -1072,7 +1123,8 @@
           ${num('sg8_a', '8-hr set · Absent below (hrs)', 'e.g. 4 → under 4 hrs = A', 0, 24, 0.5)}${num('sg8_p', '8-hr set · Present from (hrs)', 'e.g. 8 → 4 to under 8 = H, 8+ = P', 0, 24, 0.5)}
           <div class="sub" style="margin-top:6px">Mis-punch (IN without OUT) counts Absent until the RLPO decides.</div></div>
         <div class="card"><h2>Alerts</h2>${tm('alert_m', 'Morning alerts start', '“Action needed” stays quiet before this, so staff can arrive', '10:00')}${tm('alert_e', 'Evening alerts start', '', '16:00')}
-          ${num('low_pct', '“Below %” line', 'Stores below this % are flagged', 0, 100)}${num('low_days', '“Low for N days” alert', 'Days in a row', 1, 31)}${num('storage_alert_pct', 'Photo storage alert at (%)', '', 10, 99)}</div>
+          ${num('low_pct', '“Below %” line', 'Stores below this % are flagged', 0, 100)}${num('low_days', '“Low for N days” alert', 'Days in a row', 1, 31)}${num('storage_alert_pct', 'Photo storage alert at (%)', '', 10, 99)}
+          ${tm('rate_due', 'Store rating due by', 'Store app shows the “Rating pending” banner until done', '11:00')}${num('fix_direct_days', 'Store fixes mis-punch directly for (days)', '1 = yesterday only · older goes to AM · 0 = always AM · Security always RLPO', 0, 7)}</div>
         <div class="card"><h2>Sessions &amp; login</h2>${num('store_idle_min', 'Auto logout · store logins (min)', 'No activity for this long → logged out', 1, 480)}${num('idle_other_min', 'Auto logout · AM / ZFM / HO / RLPO / Admin (min)', '', 1, 480)}
           ${num('pin_max_tries', 'Wrong PIN limit', 'Then the login is locked', 1, 10)}${num('pin_lock_min', 'Lock time (min)', '', 1, 60)}${num('setup_days', 'Setup code valid for (days)', 'One-time code in the invite mail', 1, 30)}</div>
         <div class="card"><h2>Store can ask AM to change</h2><div class="tgl"><div><b>Request types</b><span>Every request needs a reason; AM approves. Security mis-punch / edit always go to the RLPO.</span></div></div>
@@ -1185,10 +1237,10 @@
     function shell() {
       root.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === st.tab));
       R('body').innerHTML = st.tab === 'acc'
-        ? `<div class="toolrow" style="margin-top:6px"><span class="lgflt"><input class="f" type="search" data-r="q" value="${esc(st.q)}" placeholder="Search name / code / store / event" style="width:260px"><input class="f" type="date" data-r="date" value="${st.date}" max="${todayIST()}" aria-label="Date"><button type="button" class="btn ghost sm" data-a="clr">Clear</button></span><button type="button" class="btn sm" data-a="xls">⬇ Excel</button></div>
+        ? `<div class="toolrow" style="margin-top:6px"><span class="lgflt"><input class="f" type="search" data-r="q" value="${esc(st.q)}" placeholder="Search name / code / store / event" style="width:260px"><input class="f" type="date" data-r="date" value="${st.date}" max="${todayIST()}" aria-label="Date"><button type="button" class="btn ghost sm" data-a="clr">Clear</button></span><button type="button" class="btn r sm" data-a="delsel" hidden>🗑 Delete selected</button><button type="button" class="btn sm" data-a="xls">⬇ Excel</button></div>
           <div class="seg" data-r="roles" style="margin-top:8px"></div><div class="kpis k5x" data-r="kpi" style="margin-top:8px"></div><div class="cols" style="margin-top:8px"><div data-r="tbl"></div><div data-r="rs"></div></div>`
         : `<div class="toolrow" style="margin-top:6px"><span class="lgflt"><input class="f" type="search" data-r="q" value="${esc(st.q)}" placeholder="Search store / person / device" style="width:240px"><input class="f" type="date" data-r="from" value="${st.from}" max="${todayIST()}" aria-label="From"> to <input class="f" type="date" data-r="to" value="${st.to}" max="${todayIST()}" aria-label="To">
-          <select data-r="kind" aria-label="Type"><option value="">All types</option>${Object.entries(KN).map(([k, l]) => `<option value="${k}"${st.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select><button type="button" class="btn ghost sm" data-a="clr">Clear</button></span><button type="button" class="btn sm" data-a="xls">⬇ Excel</button></div>
+          <select data-r="kind" aria-label="Type"><option value="">All types</option>${Object.entries(KN).map(([k, l]) => `<option value="${k}"${st.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select><button type="button" class="btn ghost sm" data-a="clr">Clear</button></span><button type="button" class="btn r sm" data-a="delsel" hidden>🗑 Delete selected</button><button type="button" class="btn sm" data-a="xls">⬇ Excel</button></div>
           <div class="kpis k3x" data-r="kpi" style="margin-top:8px"></div><div data-r="tbl"></div>`;
       load();
     }
@@ -1205,10 +1257,10 @@
       R('kpi').innerHTML = kpiBox('Logged in on this day', nf(k.today), `${pct(k.today, k.total)}% of ${nf(k.total)}`, 'var(--ok)') + kpiBox('Logged in till date', nf(k.ever), `${pct(k.ever, k.total)}%`)
         + kpiBox('Never logged in', nf((k.total || 0) - (k.ever || 0)), '', 'var(--red)') + kpiBox('Auto logouts', nf(k.auto_logout)) + kpiBox('PIN resets', nf(k.pin_resets));
       const L = accRows();
-      R('tbl').innerHTML = `<div class="tw"><table><thead><tr><th class="l">${st.role === 'store' ? 'Store' : 'Login ID'}</th><th class="l">User</th><th class="l">Last login</th><th class="l">Event on this day</th></tr></thead><tbody>
+      R('tbl').innerHTML = `<div class="tw"><table><thead><tr><th style="width:28px"><input type="checkbox" data-chkall aria-label="Select all"></th><th class="l">${st.role === 'store' ? 'Store' : 'Login ID'}</th><th class="l">User</th><th class="l">Last login</th><th class="l">Event on this day</th><th></th></tr></thead><tbody>
         ${pageSlice(L, st).map((u) => { const e = u.last_event ? EV[u.last_event.event] || ['info', u.last_event.event] : null;
-          return `<tr><td class="l">${esc(st.role === 'store' ? u.store_code : u.emp_code)}</td><td class="l"><b>${esc(u.name)}</b>${u.post ? ' · ' + esc(u.post) : ''}${u.dept ? ' · ' + esc(u.dept) : ''}${st.role === 'store' ? `<small>${esc(u.emp_code)}</small>` : ''}</td>
-          <td class="l">${esc(u.last_login || '—')}</td><td class="l">${u.active_now ? '<span class="tg ok">Active now</span> ' : ''}${e ? `<span class="tg ${e[0]}">${esc(e[1])} ${esc(u.last_event.at)}</span>` : u.ever ? '<span class="tg grey">Not on this day</span>' : '<span class="tg red">Never logged in</span>'}</td></tr>`; }).join('')
+          return `<tr><td>${u.ever ? `<input type="checkbox" data-chk="${esc(u.emp_code)}" aria-label="Select">` : ''}</td><td class="l">${esc(st.role === 'store' ? u.store_code : u.emp_code)}</td><td class="l"><b>${esc(u.name)}</b>${u.post ? ' · ' + esc(u.post) : ''}${u.dept ? ' · ' + esc(u.dept) : ''}${st.role === 'store' ? `<small>${esc(u.emp_code)}</small>` : ''}</td>
+          <td class="l">${esc(u.last_login || '—')}</td><td class="l">${u.active_now ? '<span class="tg ok">Active now</span> ' : ''}${e ? `<span class="tg ${e[0]}">${esc(e[1])} ${esc(u.last_event.at)}</span>` : u.ever ? '<span class="tg grey">Not on this day</span>' : '<span class="tg red">Never logged in</span>'}</td><td>${u.ever ? `<button type="button" class="btn ghost sm" data-del="${esc(u.emp_code)}" title="Delete this user's access log">🗑</button>` : ''}</td></tr>`; }).join('')
           || '<tr><td class="l" colspan="4" style="color:var(--mut)">No match</td></tr>'}</tbody></table></div>${pagerHtml(L.length, st)}`;
       R('rs').innerHTML = `<div class="tw"><table><thead><tr><th class="l">PIN reset</th><th class="l">Reset by</th><th class="l">Time</th></tr></thead><tbody>
         ${(acc.resets || []).map((x) => `<tr><td class="l">${esc(x.name || x.emp)}${x.store ? ' · ' + esc(x.store) : ''}</td><td class="l">${esc(x.by_name || x.by || '—')}</td><td class="l">${esc(x.at)}</td></tr>`).join('') || '<tr><td class="l" colspan="3" style="color:var(--mut)">No PIN resets on this day</td></tr>'}</tbody></table></div>`;
@@ -1219,13 +1271,25 @@
       const c = con.counts || {};
       R('kpi').innerHTML = kpiBox('Associates · own phone', nf(c.associate)) + kpiBox('Associates · via MOD', nf(c.mod_associate)) + kpiBox('User logins', nf(c.user));
       const L = conRows();
-      R('tbl').innerHTML = `<div class="tw"><table><thead><tr><th class="l">Date &amp; time</th><th class="l">Type</th><th class="l">Store</th><th class="l">Person</th><th class="l">Confirmed by</th><th class="l">Policy</th><th class="l">Language</th><th class="l">Device</th></tr></thead><tbody>
-        ${pageSlice(L, st).map((r) => `<tr><td class="l">${esc(r.at)}</td><td class="l">${esc(KN[r.kind] || r.kind)}</td><td class="l">${esc(r.store || '—')}</td><td class="l">${esc(r.associate || r.user_name || r.emp || '—')}${r.associate && r.emp ? `<small>${esc(r.emp)}</small>` : ''}</td>
-          <td class="l">${r.mod_emp ? esc((r.mod_name || '') + ' · ' + r.mod_emp) : 'Self'}</td><td class="l">${esc(r.version)}</td><td class="l">${esc(r.lang || '—')}</td><td class="l" title="${esc(r.ua || '')}">${esc((r.device || '').slice(0, 14))}</td></tr>`).join('')
-          || '<tr><td class="l" colspan="8" style="color:var(--mut)">No consent records match</td></tr>'}</tbody></table></div>${pagerHtml(L.length, st)}`;
+      R('tbl').innerHTML = `<div class="tw"><table><thead><tr><th style="width:28px"><input type="checkbox" data-chkall aria-label="Select all"></th><th class="l">Date &amp; time</th><th class="l">Type</th><th class="l">Store</th><th class="l">Person</th><th class="l">Confirmed by</th><th class="l">Policy</th><th class="l">Language</th><th class="l">Device</th><th></th></tr></thead><tbody>
+        ${pageSlice(L, st).map((r) => `<tr><td><input type="checkbox" data-chk="${r.id}" aria-label="Select"></td><td class="l">${esc(r.at)}</td><td class="l">${esc(KN[r.kind] || r.kind)}</td><td class="l">${esc(r.store || '—')}</td><td class="l">${esc(r.associate || r.user_name || r.emp || '—')}${r.associate && r.emp ? `<small>${esc(r.emp)}</small>` : ''}</td>
+          <td class="l">${r.mod_emp ? esc((r.mod_name || '') + ' · ' + r.mod_emp) : 'Self'}</td><td class="l">${esc(r.version)}</td><td class="l">${esc(r.lang || '—')}</td><td class="l" title="${esc(r.ua || '')}">${esc((r.device || '').slice(0, 14))}</td><td><button type="button" class="btn ghost sm" data-del="${r.id}" title="Delete">🗑</button></td></tr>`).join('')
+          || '<tr><td class="l" colspan="10" style="color:var(--mut)">No consent records match</td></tr>'}</tbody></table></div>${pagerHtml(L.length, st)}`;
     }
-    const repaint = () => (st.tab === 'acc' ? paintAcc() : paintCon());
+    const repaint = () => { (st.tab === 'acc' ? paintAcc() : paintCon()); selBtn(); };
+    // v5.9: single / multi delete · access = all log rows of the chosen users (this role) · consent = chosen rows
+    const selBtn = () => { const n = root.querySelectorAll('[data-chk]:checked').length, b = root.querySelector('[data-a="delsel"]'); if (b) { b.hidden = !n; b.textContent = `🗑 Delete selected (${n})`; } };
+    root.addEventListener('change', (e) => { if (e.target.matches('[data-chkall]')) root.querySelectorAll('[data-chk]').forEach((c) => { c.checked = e.target.checked; }); if (e.target.matches('[data-chk],[data-chkall]')) selBtn(); });
+    async function delRows(keys) {
+      if (!keys.length) return;
+      const acc1 = st.tab === 'acc';
+      if (!window.confirm(acc1 ? `Delete the full access log of ${keys.length} ${RN[st.role]} user(s)? Their login history goes; the users stay.\nThis cannot be undone.` : `Delete ${keys.length} consent record(s)?\nThis cannot be undone.`)) return;
+      const r = acc1 ? await rpc('admin_access_delete', { p_token: me.token, p_emps: keys, p_role: st.role }) : await rpc('admin_consent_delete', { p_token: me.token, p_ids: keys.map(Number) });
+      if (r && r.ok) { toast(`Deleted ${r.deleted} row(s)`); load(); } else toast(eText(r && r.error), 4000);
+    }
     root.addEventListener('click', (e) => {
+      const dl = e.target.closest('[data-del]'); if (dl) return delRows([dl.dataset.del]);
+      if (e.target.closest('[data-a="delsel"]')) return delRows([...root.querySelectorAll('[data-chk]:checked')].map((c) => c.dataset.chk));
       if (pagerEvent(e, st, (st.tab === 'acc' ? accRows() : conRows()).length)) return repaint();
       const t = e.target.closest('[data-tab]'); if (t) { st.tab = t.dataset.tab; st.q = ''; st.page = 1; return shell(); }
       const r = e.target.closest('[data-role]'); if (r) { st.role = r.dataset.role; st.page = 1; return load(); }

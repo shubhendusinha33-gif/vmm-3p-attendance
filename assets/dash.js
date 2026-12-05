@@ -113,7 +113,7 @@
     const V = mount(root);
     const defView = { am: 'store', rlpo: 'store', zfm: 'am' }[me.role] || 'zfm';
     const S = { date: todayIST(), shift: 'B', upto: '', zfm: '', am: '', q: '', cat: '', sub: '', sort: 'hi', alert: '', ndays: 7, weekN: null, wix: null, mx: [],
-      view: 'dept', path: [], d: null, week: null, y: null, store: null, seq: 0, lock: '', lines: [], lv: '', bd: null, rt: null, cx: null, all: false };
+      view: 'dept', path: [], d: null, week: null, y: null, store: null, seq: 0, lock: '', lines: [], lv: '', bd: null, rt: null, cx: null, all: false, bud: null, open: new Set() };
     const CACHE = new Map();   // v5.5: answers kept in memory → clicks never wait for the network twice
     function cached(key, date, fn) {
       const c = CACHE.get(key), ttl = date >= todayIST() ? 60000 : 36e5;
@@ -125,7 +125,7 @@
     V.bar.innerHTML = `<input class="f" type="date" data-f="date" max="${todayIST()}" value="${S.date}" aria-label="Date">
       <select data-f="zfm" hidden aria-label="ZFM"></select><select data-f="am" hidden aria-label="AM"></select>
       <input class="f" data-f="q" placeholder="Store code" maxlength="4" style="width:100px;text-transform:uppercase" aria-label="Store code">
-      <span class="lvz" data-f="lvz"></span><button type="button" class="btn s sm" data-f="ref">↻ Refresh</button><button type="button" class="btn sm" data-f="xls">⬇ Excel</button>`;
+      <span class="lvz" data-f="lvz"></span><button type="button" class="btn s sm" data-f="clr" title="Clear all filters">✕ Clear</button><button type="button" class="btn s sm" data-f="ref">↻ Refresh</button><button type="button" class="btn sm" data-f="xls">⬇ Excel</button>`;
     V.el.insertAdjacentHTML('beforeend', `<div class="dv" data-ld="main">${spin}</div><div data-ld="sd"></div>`);
     const mainEl = V.q('[data-ld="main"]'), sdEl = V.q('[data-ld="sd"]');
     const B = (k) => V.bar.querySelector(`[data-f="${k}"]`);
@@ -245,6 +245,8 @@
       S.lock = r.categories.length === 1 ? r.categories[0].id : '';
       if (S.lock) S.cat = S.lock; else if (S.cat && !hasCat(S.cat)) { S.cat = ''; S.sub = ''; }
       fillSelects(); paint();
+      if (me.role !== 'store') cached(`bud|${date}`, date, () => rpc('dash_bud', { p_token: me.token, p_date: date })).then((b) => {   // v5.9: BUD column
+        if (seq !== S.seq || !V.alive() || !b || !b.ok) return; const m = new Map(); b.rows.forEach(([st, c, n]) => m.set(st + '|' + c, n)); S.bud = m; paintMatrix(cx().stores); paintKpis(); });
       if (S.store) storeDetail(S.store, false);
       loadBrands(); loadRt(); loadIo(seq);
       // "vs yesterday": light totals only (dash_ytot); same checkpoint, or now when live today
@@ -318,12 +320,12 @@
       ${subRow}
       <div class="kpis" data-ld="kpis"></div>
       <div class="astrip" data-ld="strip"></div>
-      <div class="cols">
-        <div class="card"><div class="hd"><div><h2>Last ${S.ndays} days</h2><div class="sub">Present % of required, end of day${S.cat ? ' · ' + esc(cname(S.cat)) + ' (dept level)' : ''}. ${today ? 'Today is live. ' : ''}Lighter bars are Sat and Sun. Click a bar to open that day.</div></div>
-          <div class="seg" role="radiogroup" aria-label="Days">${[7, 10, 15].map((k) => `<button type="button" role="radio" aria-checked="${S.ndays === k}" data-nd="${k}" class="${S.ndays === k ? 'on' : ''}">${S.ndays === k ? '◉' : '○'} ${k} days</button>`).join('')}</div></div><div data-ld="trend"></div></div>
-        <div class="card"><h2>Dept-wise · required vs present</h2><div class="sub">Present % of required.${S.lock ? '' : ' Click a dept to filter.'}</div><div data-ld="lad"></div></div>
-      </div>
       <div class="card" data-ld="mx"></div>
+      <div class="cols">
+        <div class="card"><div class="hd"><div><h2>Last ${S.ndays} days · present %</h2><div class="sub">End of day${S.cat ? ' · ' + esc(cname(S.cat)) : ''}. ${today ? 'Today is live. ' : ''}Click a day to open it.</div></div>
+          <div class="seg" role="radiogroup" aria-label="Days">${[7, 10, 15].map((k) => `<button type="button" role="radio" aria-checked="${S.ndays === k}" data-nd="${k}" class="${S.ndays === k ? 'on' : ''}">${k} days</button>`).join('')}</div></div><div data-ld="trend"></div></div>
+        <div class="card"><h2>Dept-wise · required vs present</h2><div class="sub">${S.lock ? '' : 'Click a dept to filter.'}</div><div data-ld="lad"></div></div>
+      </div>
       <div class="card" data-ld="gap"></div>`;
       const c = cx();
       if (!S.painted) { S.painted = true; setTimeout(() => mainEl.classList.add('noanim'), 600); }   // bars grow once, not on every click
@@ -340,44 +342,42 @@
       box.innerHTML = `<span class="t">⚡ Action needed</span>${alertsOn() ? AL.map(chip).join('')
         : `<span class="sub" style="margin:0">Starts at ${esc(S.shift === 'E' ? d.alert_e : d.alert_m)} for this shift (Settings)</span>`}${me.role !== 'store' ? chip(['rate', 'a']) : ''}`;
     }
-    function paintKpis() {
+    function paintKpis() {   // v5.9: 7 compact MCT cards · Yesterday ▲▼
       const box = V.q('[data-ld="kpis"]'); if (!box || !S.d) return;
-      const d = S.d, c = cx(), stores = c.stores, rows = c.rows;
-      const tot = totals(rows), tp = pct(tot.p, tot.req), tp1 = pct1(tot.p, tot.req);
-      const by = {}; rows.filter((x) => catOk(x.c)).forEach((x) => { const o = by[x.s] || (by[x.s] = { req: 0, p: 0 }); o.req += x.req; o.p += Math.min(x.p, x.req); });
-      const withReq = Object.values(by).filter((o) => o.req), full = withReq.filter((o) => o.p >= o.req).length;
-      const low = alertStores('low7').length, nob = alertStores('nob').length;
-      let dl = '<span class="hint">vs yesterday …</span>';
-      if (S.y === false || S.sub) dl = S.sub ? `<span class="hint">${esc(S.bd.lab[S.sub] || '')} only</span>` : '';
-      else if (S.y) {
-        const yt = totals(rowsOf(S.y, c.set)); const y1 = pct1(yt.p, yt.req), v = +(tp1 - y1).toFixed(1);
-        const at = S.upto ? 'at ' + CP.find((x) => x[0] === S.upto)[1] : isToday() ? 'at same time' : '';
-        dl = yt.req ? `<b style="color:${v >= 0 ? 'var(--ok)' : 'var(--red)'}">${v >= 0 ? '▲ +' : '▼ '}${v} pts</b> vs ${isToday() ? 'yesterday' : 'day before'} ${at}` : '';
-      }
-      const tg = tp >= 90 ? 'ok' : tp >= 70 ? 'amb' : 'red';
-      box.innerHTML = `
-        <div class="kpi"><span class="l">Required</span><span class="v">${fmt(tot.req)}</span><span class="d">${stores.length} store${pl(stores.length)} · ${SHN[S.shift]}</span></div>
-        <div class="kpi"><span class="l">Present</span><span class="v">${fmt(tot.p)} <span class="tg ${tg}" style="vertical-align:4px">${tp}%</span></span><span class="d">${dl}</span><div class="track"><i style="width:${Math.min(tp, 100)}%;background:${col(tp)}"></i></div></div>
-        <div class="kpi"><span class="l">Not punched</span><span class="v" style="color:var(--red)">${fmt(Math.max(tot.req - tot.p, 0))}</span><span class="d">${tot.req ? (100 - tp1).toFixed(1) : 0}% of required</span></div>
-        <div class="kpi"><span class="l">Stores at 100%</span><span class="v" style="color:var(--ok)">${full}</span><span class="d">of ${withReq.length} with requirement</span></div>
-        <button type="button" class="kpi fl a ${S.alert === 'low7' ? 'on' : ''}" data-al="low7"><span class="l">Stores below ${esc(d.low_pct)}%</span><span class="v" style="color:var(--amb)">${low} store${pl(low)}</span><span class="go">${S.alert === 'low7' ? 'Showing ✓ · click to clear' : 'Click to filter stores'}</span></button>
-        <button type="button" class="kpi fl r ${S.alert === 'nob' ? 'on' : ''}" data-al="nob"><span class="l">${esc(nobLabel())}</span><span class="v" style="color:var(--red)">${nob} store${pl(nob)}</span><span class="go">${S.alert === 'nob' ? 'Showing ✓ · click to clear' : 'Click to filter stores'}</span></button>`;
+      const c = cx(), stores = c.stores, rows = c.rows;
+      const tot = totals(rows), tp = pct(tot.p, tot.req);
+      const per = (rs) => { const by = {}; rs.filter((x) => catOk(x.c)).forEach((x) => { const o = by[x.s] || (by[x.s] = { req: 0, p: 0 }); o.req += x.req; o.p += Math.min(x.p, x.req); }); return Object.values(by).filter((o) => o.req); };
+      const now = per(rows), gapN = now.filter((o) => o.p < o.req).length, full = now.length - gapN;
+      const nob = alertStores('nob').length;
+      let bud = 0; if (S.bud) stores.forEach((st) => cats().forEach((ct) => { if (catOk(ct.id)) bud += S.bud.get(st.code + '|' + ct.id) || 0; }));
+      const g = ioSum();
+      let y = null;
+      if (S.y && !S.sub) { const yr = rowsOf(S.y, c.set), yt = totals(yr), yp = per(yr); y = { p: yt.p, gap: Math.max(yt.req - yt.p, 0), gapN: yp.filter((o) => o.p < o.req).length, full: yp.filter((o) => o.p >= o.req).length }; }
+      const yd = (nv, v, badUp) => { if (!y || v == null) return S.y === null && !S.sub ? '<span class="hint">Yesterday …</span>' : ''; const df = nv - v; if (!df) return `Yesterday ${fmt(v)} · same`;
+        const bad = badUp ? df > 0 : df < 0; return `Yesterday ${fmt(v)} <b style="color:${bad ? 'var(--red)' : 'var(--ok)'}">${df > 0 ? '▲' : '▼'} ${fmt(Math.abs(df))}</b>`; };
+      const K = (k, l, v, dd, al) => `<${al ? `button type="button" data-al="${al}"` : 'div'} class="kpi ${al ? 'fl' : ''} ${al && S.alert === al ? 'on' : ''}" style="border-top:3px solid ${k}"><span class="l">${l}</span><span class="v">${v}</span><span class="d">${dd}</span></${al ? 'button' : 'div'}>`;
+      const gap = Math.max(tot.req - tot.p, 0);
+      box.style.gridTemplateColumns = 'repeat(auto-fit,minmax(140px,1fr))';
+      box.innerHTML = K('#1565C0', 'Stores with gap', `${fmt(gapN)} <small style="font-size:12px;color:var(--mut)">of ${fmt(now.length)}</small>`, yd(gapN, y && y.gapN, 1), 'low7')
+        + K('#1565C0', 'Required (Req*)', fmt(tot.req), S.bud ? `Bud ${fmt(bud)} · Req* = store split` : `${stores.length} store${pl(stores.length)} · ${SHN[S.shift]}`)
+        + K('#1E8E3E', 'Present', `${fmt(tot.p)} <span class="tg ${tp >= 90 ? 'ok' : tp >= 70 ? 'amb' : 'red'}" style="vertical-align:3px">${tp}%</span>`, yd(tot.p, y && y.p, 0))
+        + K('#C0392B', 'Gap (not present)', `<span style="color:var(--red)">${fmt(gap)}</span>`, yd(gap, y && y.gap, 1))
+        + `<button type="button" class="kpi fl" data-x="noout" style="border-top:3px solid #B26A00"><span class="l">IN, no OUT</span><span class="v" style="color:var(--amb)">${g ? fmt(g.no) : '…'}</span><span class="d">${g && g.sec ? `Security ${fmt(g.sec)} · ` : ''}tap for list</span></button>`
+        + K('#C0392B', esc(nobLabel()), `<span style="color:var(--red)">${nob}</span>`, S.alert === 'nob' ? 'Showing ✓ · tap to clear' : 'stores · tap to filter', 'nob')
+        + K('#1E8E3E', 'Stores at 100%', fmt(full), yd(full, y && y.full, 0));
     }
-    function paintTrend(stores) {
+    function paintTrend(stores) {   // v5.9: table, no chart · click a day
       const n = S.nGot || 7, end = S.weekEnd || S.date, ds = Array.from({ length: n }, (_, i) => addDays(end, i - (n - 1)));
-      const set = new Set(stores.map((s) => s.code)), w = { r: Array(n).fill(0), p: Array(n).fill(0) };
-      (S.weekN || []).forEach((x) => { if (!set.has(x.s) || (S.cat && x.c !== S.cat)) return; (x.r || []).forEach((q, i) => { w.r[i] += q || 0; w.p[i] += Math.min((x.p || [])[i] || 0, q || 0); }); });
-      const v = w.r.map((q, i) => (q ? pct(w.p[i], q) : null));
-      const prev = v.slice(0, n - 1).filter((x) => x != null), avg = prev.length ? +(prev.reduce((a, b) => a + b, 0) / prev.length).toFixed(1) : null;
-      const W = 560, H = 190, bw = Math.min(44, ((W - 40) / n) * 0.72), gap = n > 1 ? (W - 40 - bw * n) / (n - 1) : 0, y = (x) => H - 28 - (Math.min(x, 100) / 100) * (H - 50);
-      V.q('[data-ld="trend"]').innerHTML = `<svg class="ch" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin-top:6px" role="img" aria-label="Present % for the last ${n} days">
-        ${[0, 25, 50, 75, 100].map((t) => `<line x1="30" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="24" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join('')}
-        ${avg != null ? `<line x1="30" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="var(--grey)" stroke-dasharray="4 4"/><text x="${W}" y="10" text-anchor="end">- - - ${prev.length}-day avg ${avg}%</text>` : ''}
-        ${v.map((x, i) => { const X = 36 + i * (bw + gap), dd = dayLbl(ds[i]), last = i === n - 1, c = last ? 'var(--acc)' : isWeekend(ds[i]) ? 'var(--wk)' : 'var(--pri)';
-          return `<g data-day="${ds[i]}" style="cursor:pointer"><title>${esc(fmtDate(ds[i]))}${x == null ? ' · not required' : ` · ${x}% (${fmt(w.p[i])} / ${fmt(w.r[i])})`}</title>
-            <rect x="${X}" y="0" width="${bw}" height="${H - 28}" fill="transparent"/>
-            ${x == null ? `<text x="${X + bw / 2}" y="${y(0) - 6}" text-anchor="middle">—</text>` : `<rect class="br" x="${X}" y="${y(x)}" width="${bw}" height="${Math.max(y(0) - y(x), 1)}" rx="4" fill="${c}"/><text class="b" x="${X + bw / 2}" y="${y(x) - 6}" text-anchor="middle"${n > 10 ? ' style="font-size:9px"' : ''}>${x}</text>`}
-            <text x="${X + bw / 2}" y="${H - 14}" text-anchor="middle"${last ? ' class="b"' : ''}${n > 10 ? ' style="font-size:9px"' : ''}>${n > 10 ? dd[1] : dd[0]}</text>${n > 10 ? '' : `<text x="${X + bw / 2}" y="${H - 2}" text-anchor="middle">${dd[1]}</text>`}</g>`; }).join('')}</svg>`;
+      const set = new Set(stores.map((s) => s.code));
+      const line = (cid) => { const w = { r: Array(n).fill(0), p: Array(n).fill(0) };
+        (S.weekN || []).forEach((x) => { if (!set.has(x.s) || (cid ? x.c !== cid : !catOk(x.c))) return; (x.r || []).forEach((q, i) => { w.r[i] += q || 0; w.p[i] += Math.min((x.p || [])[i] || 0, q || 0); }); });
+        return w.r.map((q, i) => (q ? pct(w.p[i], q) : null)); };
+      const cs = cats().filter((c) => catOk(c.id) && (!S.lock || c.id === S.lock));
+      const cell = (v) => `<td>${v == null ? '—' : `<span class="tg ${v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red'}">${v}%</span>`}</td>`;
+      V.q('[data-ld="trend"]').innerHTML = `<div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">Dept</th>${ds.map((x) => { const dd = dayLbl(x);
+          return `<th data-day="${x}" style="cursor:pointer${isWeekend(x) ? ';color:var(--mut)' : ''}${x === end ? ';background:var(--acc-l)' : ''}" title="${esc(fmtDate(x))}">${dd[0]}<br><small>${dd[1]}</small></th>`; }).join('')}</tr></thead><tbody>
+        ${cs.map((c) => `<tr><td class="l">${esc(catName(c))}</td>${line(c.id).map(cell).join('')}</tr>`).join('')}
+        ${cs.length > 1 ? `<tr class="tt"><td class="l">Total</td>${line('').map(cell).join('')}</tr>` : ''}</tbody></table></div>`;
     }
     const donut = (v, c, size = 84) => { const R = 30, C = 2 * Math.PI * R, L = C * Math.min(v, 100) / 100;
       return `<svg width="${size}" height="${size}" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="${R}" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="43" cy="43" r="${R}" fill="none" stroke="${c}" stroke-width="11" stroke-dasharray="${L} ${C}" transform="rotate(-90 43 43)" stroke-linecap="round"/><text x="43" y="48" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">${v}%</text></svg>`; };
@@ -386,7 +386,7 @@
       const date = S.date, shift = S.shift;
       cached(`io|${date}|${shift}`, date, () => rpc('dash_inout', { p_token: me.token, p_date: date, p_shift: shift })).then((r) => {
         if (seq !== S.seq || !V.alive()) return;
-        S.io = r && r.ok ? r : false; const el = V.q('[data-io]'); if (el) el.innerHTML = ioHtml();
+        S.io = r && r.ok ? r : false; const el = V.q('[data-io]'); if (el) el.innerHTML = ioHtml(); paintKpis();
       });
     }
     function ioSum() {
@@ -445,13 +445,13 @@
         const keys = subKeys(), top = keys.slice(0, 7), rest = keys.slice(7);
         const more = rest.reduce((o, x) => ({ q: o.q + x.q, p: o.p + x.p }), { q: 0, p: 0 });
         const L = top.map((x) => ({ ...x, v: pct(x.p, x.q) })).sort((a, b) => b.v - a.v || b.q - a.q);
-        bx = `<div style="border:1px dashed var(--acc);border-radius:10px;padding:8px 10px;margin-top:10px"><b style="font-size:12px">${esc(cname(S.cat)).toUpperCase()} · ${subKind().toUpperCase()}-WISE</b>
-          ${S.bd && S.bd.loading ? `<div>${spin}</div>` : !keys.length ? '<div class="hint">No requirement in this view</div>' : `<div class="dnz">${L.map((x) => `<button type="button" class="dn ${S.sub === x.k ? 'on' : ''}" data-sub="${S.sub === x.k ? '' : esc(x.k)}" title="${esc(x.name)}: ${fmt(x.p)} of ${fmt(x.q)}">
-            ${x.q ? donut(x.v, col(x.v)) : donut(0, 'var(--track)')}<b>${esc(sl(x.name))}</b><small>${x.q ? `${fmt(x.p)} / ${fmt(x.q)}` : 'Not required'}</small></button>`).join('')}
-            ${rest.length ? `<div class="dn">${donut(pct(more.p, more.q), col(pct(more.p, more.q)))}<b>+ ${rest.length} more</b><small>${fmt(more.p)} / ${fmt(more.q)}</small></div>` : ''}</div>`}</div>`;
+        bx = `<div style="margin-top:10px"><b style="font-size:12px">${esc(cname(S.cat)).toUpperCase()} · ${subKind().toUpperCase()}-WISE</b>
+          ${S.bd && S.bd.loading ? `<div>${spin}</div>` : !keys.length ? '<div class="hint">No requirement in this view</div>' : `<div class="tw"><table style="min-width:0"><thead><tr><th class="l">${subKind()}</th><th>Req*</th><th>Avl</th><th>Gap</th><th>%</th></tr></thead><tbody>
+            ${L.map((x) => `<tr class="click" data-sub="${S.sub === x.k ? '' : esc(x.k)}"${S.sub === x.k ? ' style="background:var(--acc-l)"' : ''}><td class="l" title="${esc(x.name)}"><span class="lk">${esc(sl(x.name))}</span></td><td>${fmt(x.q)}</td><td>${fmt(x.p)}</td><td style="color:var(--red);font-weight:700">${x.q > x.p ? '-' + fmt(x.q - x.p) : '0'}</td><td>${x.q ? `<span class="tg ${x.v >= 90 ? 'ok' : x.v >= 70 ? 'amb' : 'red'}">${x.v}%</span>` : '—'}</td></tr>`).join('')}
+            ${rest.length ? `<tr><td class="l">+ ${rest.length} more</td><td>${fmt(more.q)}</td><td>${fmt(more.p)}</td><td></td><td>${more.q ? pct(more.p, more.q) + '%' : ''}</td></tr>` : ''}</tbody></table></div>`}</div>`;
       }
-      V.q('[data-ld="lad"]').innerHTML = `<div class="dnz">${sums.map((x) => `<button type="button" class="dn ${S.cat === x.c.id ? 'on' : ''}" data-cat="${S.lock ? esc(x.c.id) : S.cat === x.c.id ? '' : esc(x.c.id)}" title="${esc(catName(x.c))}: ${fmt(x.p)} of ${fmt(x.q)}">
-          ${x.q ? donut(x.v, col(x.v)) : donut(0, 'var(--track)')}<b>${esc(catName(x.c))}</b><small>${x.q ? `${fmt(x.p)} / ${fmt(x.q)}${x.q > x.p ? ` · <b style="color:var(--red)">gap ${fmt(x.q - x.p)}</b>` : ''}` : 'Not required'}</small>${x.c.id === 'SEC' && x.q ? `<small><span class="tg ${S.d.sg_final ? 'amb' : 'info'}" style="font-size:10.5px">${S.d.sg_final ? 'Final · hours rule' : 'Live · punched IN'}</span></small>` : ''}${x.c.id === 'HK' && x.q && S.shift !== 'B' ? `<small style="color:var(--mut)">as per store M/E split</small>` : ''}${x.z ? `<small style="color:var(--red)">${x.z} store${pl(x.z)} with 0</small>` : ''}</button>`).join('')}</div>
+      V.q('[data-ld="lad"]').innerHTML = `<div class="tw"><table style="min-width:0"><thead><tr><th class="l">Dept</th><th>Req*</th><th>Avl</th><th>Gap</th><th>%</th><th>0 staff</th></tr></thead><tbody>${sums.map((x) => `<tr class="click" data-cat="${S.lock ? esc(x.c.id) : S.cat === x.c.id ? '' : esc(x.c.id)}"${S.cat === x.c.id ? ' style="background:var(--acc-l)"' : ''}>
+          <td class="l"><span class="lk">${esc(catName(x.c))}</span>${x.c.id === 'SEC' && x.q ? ` <span class="tg ${S.d.sg_final ? 'amb' : 'info'}" style="font-size:10px">${S.d.sg_final ? 'hours rule' : 'live'}</span>` : ''}</td><td>${fmt(x.q)}</td><td>${fmt(x.p)}</td><td style="color:var(--red);font-weight:700">${x.q > x.p ? '-' + fmt(x.q - x.p) : '0'}</td><td>${x.q ? `<span class="tg ${x.v >= 90 ? 'ok' : x.v >= 70 ? 'amb' : 'red'}">${x.v}%</span>` : '—'}</td><td>${x.z ? `<b style="color:var(--red)" title="stores with nobody">${x.z}</b>` : '–'}</td></tr>`).join('')}</tbody></table></div>
         ${bx}
         <div data-io>${ioHtml()}</div>${sg}`;
     }
@@ -474,29 +474,39 @@
       return { cols, colOf, ix, totName };
     }
     /* dept summary: depts (or brands / vendors of the picked dept) in columns (Req / Avl / %), National by ZFM → AM → Store */
-    function paintMatrix(stores) {
+    function paintMatrix(stores) {   // v5.9: MCT tree · ▸ ZFM → AM → Store inline · Bud column · navy Total on top
       const el = V.q('[data-ld="mx"]'); if (!el) return;
       const start = me.role === 'am' || me.role === 'rlpo' ? 'store' : me.role === 'zfm' ? 'am' : 'zfm';
-      const path = S.mx || [], lv = path.length ? path[path.length - 1].next : start;
+      const path = S.mx || [], lv0 = path.length ? path[path.length - 1].next : start;
       let st = stores; path.forEach((p) => { st = st.filter((x) => (x[p.key] || '—') === p.val); });
       const { cols, colOf, ix, totName } = mxCols();
+      const useBud = !!S.bud && !bdReady();
       const K = { zfm: (s) => s.zfm || '—', am: (s) => s.am || '—', store: (s) => s.code }, N = { zfm: (s) => s.zfm_name || s.zfm || '—', am: (s) => s.am_name || s.am || '—', store: (s) => `${s.code} · ${s.name || ''}` };
-      const g = new Map(), all = { c: {}, t: { q: 0, p: 0 } };
-      const add = (o, k, r) => { const x = o.c[k] || (o.c[k] = { q: 0, p: 0 }); x.q += r.req; x.p += Math.min(r.p, r.req); o.t.q += r.req; o.t.p += Math.min(r.p, r.req); };
-      st.forEach((s) => { const k = K[lv](s); let o = g.get(k); if (!o) g.set(k, (o = { k, n: N[lv](s), c: {}, t: { q: 0, p: 0 }, split: lv === 'store' && s.hk_split_set === false }));
-        (ix.get(s.code) || []).forEach((r) => { const ck = colOf(r); if (ck == null) return; add(o, ck, r); const a = all.c[ck] || (all.c[ck] = { q: 0, p: 0 }); a.q += r.req; a.p += Math.min(r.p, r.req); all.t.q += r.req; all.t.p += Math.min(r.p, r.req); }); });
-      const cell = (o, warn) => { o = o || { q: 0, p: 0 }; const v = pct(o.p, o.q), gp = o.q - o.p;
-        return `<td class="bl"${warn ? ' title="HK split (Morning / Evening) not entered by the store: whole HK count is in Morning"' : ''}>${o.q ? fmt(o.q) : '—'}${warn ? ' <span class="tg amb" style="font-size:10px;padding:0 4px">split?</span>' : ''}</td><td>${o.q || o.p ? fmt(o.p) : '—'}</td><td style="font-weight:700;color:${gp > 0 ? 'var(--red)' : 'var(--mut)'}">${o.q ? (gp > 0 ? '-' + fmt(gp) : '0') : ''}</td><td>${o.q ? `<span class="tg ${v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red'}">${v}%</span>` : ''}</td>`; };
-      const lines = [...g.values()].map((x) => ({ ...x, req: x.t.q, pc: pct(x.t.p, x.t.q) })).sort(byPct);
-      const shown = S.all ? lines : lines.slice(0, CAP);
-      const head = { zfm: 'ZFM', am: 'AM', store: 'Store' }[lv];
-      el.innerHTML = `<div class="hd"><div><h2>Department summary · Required / Available${S.cat && bdReady() ? ' · ' + esc(cname(S.cat)) + ' by ' + subKind().toLowerCase() : ''}</h2><div class="sub">${lv === 'store' ? 'Stores' : 'Click a row to drill down'} · ${S.sort === 'az' ? 'name A–Z' : S.sort === 'hi' ? 'highest % first' : 'lowest % first'}</div></div>${sortSeg()}</div>
-        <div class="bc" style="margin-top:6px"><button type="button" data-mx="-1">${me.role === 'admin' || me.role === 'hodept' ? 'National' : 'All my stores'}</button>${path.map((p, i) => ` › <button type="button" data-mx="${i}">${esc(p.name)}</button>`).join('')}</div>
-        <div class="tw"><table class="mxt"><thead><tr><th class="l" rowspan="2">${head}</th>${cols.map((c) => `<th colspan="4" class="bl" style="text-align:center">${esc(c[1])}</th>`).join('')}<th colspan="4" class="bl" style="text-align:center">${esc(totName)}</th></tr>
-        <tr>${[...cols, 0].map(() => '<th class="bl">Req</th><th>Avl</th><th>Gap</th><th>%</th>').join('')}</tr></thead><tbody>
-        ${shown.map((x) => `<tr class="click" data-mxk="${esc(x.k)}" data-mxn="${esc(x.n)}"${lv === 'store' ? ' data-mxstore="1"' : ''}><td class="l"><span class="lk">${esc(x.n)}</span>${lv === 'store' ? '' : ' ›'}</td>${cols.map((c) => cell(x.c[c[0]], x.split && c[0] === 'HK' && S.shift !== 'B')).join('')}${cell(x.t)}</tr>`).join('') || '<tr><td class="l" colspan="40" style="color:var(--mut)">No stores</td></tr>'}
-        ${capRow(lines.length, cols.length * 4 + 5)}
-        ${lines.length > 1 ? `<tr class="tot"><td class="l"><b>Total</b></td>${cols.map((c) => cell(all.c[c[0]])).join('')}${cell(all.t)}</tr>` : ''}</tbody></table></div>`;
+      const NX = { zfm: 'am', am: 'store' };
+      const sum = (list) => { const o = { c: {}, t: { q: 0, p: 0, b: 0 } };
+        list.forEach((s) => { (ix.get(s.code) || []).forEach((r) => { const ck = colOf(r); if (ck == null) return; const x = o.c[ck] || (o.c[ck] = { q: 0, p: 0, b: 0 });
+          const pp = Math.min(r.p, r.req); x.q += r.req; x.p += pp; o.t.q += r.req; o.t.p += pp; });
+          if (useBud) cols.forEach((c) => { const b = S.bud.get(s.code + '|' + c[0]) || 0; if (!b) return; const x = o.c[c[0]] || (o.c[c[0]] = { q: 0, p: 0, b: 0 }); x.b += b; o.t.b += b; }); });
+        return o; };
+      const cell = (o, warn) => { o = o || { q: 0, p: 0, b: 0 }; const v = pct(o.p, o.q), gp = o.q - o.p;
+        return `${useBud ? `<td class="bl bud">${o.b ? fmt(o.b) : '—'}</td>` : ''}<td class="${useBud ? '' : 'bl'}"${warn ? ' title="Split (Morning / Evening) not entered by the store"' : ''}>${o.q ? fmt(o.q) : '—'}${warn ? ' <span class="tg amb" style="font-size:10px;padding:0 4px">split?</span>' : ''}</td><td>${o.q || o.p ? fmt(o.p) : '—'}</td><td style="font-weight:700;color:${gp > 0 ? 'var(--red)' : 'var(--mut)'}">${o.q ? (gp > 0 ? '-' + fmt(gp) : '0') : ''}</td><td>${o.q ? `<span class="tg ${v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red'}">${v}%</span>` : ''}</td>`; };
+      const groups = (list, lv) => { const g = new Map(); list.forEach((s) => { const k = K[lv](s); let o = g.get(k); if (!o) g.set(k, (o = { k, n: N[lv](s), list: [], split: lv === 'store' && s.hk_split_set === false })); o.list.push(s); });
+        return [...g.values()].map((x) => { const sm = sum(x.list); return { ...x, c: sm.c, t: sm.t, req: sm.t.q, pc: pct(sm.t.p, sm.t.q) }; }).sort(byPct); };
+      let n = 0; const out = [];
+      const walk = (list, lv, depth, pre) => { const L = groups(list, lv), shown = depth || S.all ? L : L.slice(0, CAP); n += depth ? 0 : L.length;
+        shown.forEach((x) => { const key = pre + lv + ':' + x.k, open = S.open.has(key), leaf = lv === 'store';
+          out.push(`<tr class="click ${depth ? 'l' + (depth + 1) : ''}" data-mxk="${esc(x.k)}" data-mxn="${esc(x.n)}"${leaf ? ' data-mxstore="1"' : ` data-mxt="${esc(key)}"`}><td class="l" style="white-space:nowrap;padding-left:${8 + depth * 16}px">${leaf ? '' : `<b style="display:inline-block;width:12px;color:var(--acc)">${open ? '▾' : '▸'}</b>`}<span class="lk">${esc(x.n)}</span>${leaf ? '' : ` <small style="display:inline;color:var(--mut)">(${x.list.length})</small>`}</td>${cols.map((c) => cell(x.c[c[0]], x.split && c[0] === 'HK' && S.shift !== 'B')).join('')}${cell(x.t)}</tr>`);
+          if (open && !leaf) walk(x.list, NX[lv], depth + 1, key + '/'); }); };
+      walk(st, lv0, 0, '');
+      const all = sum(st), per = useBud ? 5 : 4;
+      const head = { zfm: 'ZFM', am: 'AM', store: 'Store' }[lv0];
+      el.innerHTML = `<div class="hd"><div><h2>Department summary · ${useBud ? 'Bud / ' : ''}Req* / Avl${S.cat && bdReady() ? ' · ' + esc(cname(S.cat)) + ' by ' + subKind().toLowerCase() : ''}</h2><div class="sub">${lv0 === 'store' ? 'Click a store for staff + last 3 days' : '▸ expand ZFM → AM → Store · click a store for staff'}${useBud ? ' · Req* = store split (Bud = budget)' : ''}</div></div><span class="ftl">${S.open.size ? '<button type="button" class="btn s sm" data-mxc="1">Collapse all</button>' : ''}${sortSeg()}</span></div>
+        ${path.length ? `<div class="bc" style="margin-top:6px"><button type="button" data-mx="-1">${me.role === 'admin' || me.role === 'hodept' ? 'National' : 'All my stores'}</button>${path.map((p, i) => ` › <button type="button" data-mx="${i}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+        <div class="tw"><table class="mxt"><thead><tr><th class="l" rowspan="2">${head}</th>${cols.map((c) => `<th colspan="${per}" class="bl" style="text-align:center">${esc(c[1])}</th>`).join('')}<th colspan="${per}" class="bl" style="text-align:center">${esc(totName)}</th></tr>
+        <tr>${[...cols, 0].map(() => `${useBud ? '<th class="bl">Bud</th><th>Req*</th>' : '<th class="bl">Req</th>'}<th>Avl</th><th>Gap</th><th>%</th>`).join('')}</tr></thead><tbody>
+        ${st.length ? `<tr class="tt"><td class="l" style="white-space:nowrap"><b>Total</b> <small style="display:inline">(${st.length} stores)</small></td>${cols.map((c) => cell(all.c[c[0]])).join('')}${cell(all.t)}</tr>` : ''}
+        ${out.join('') || '<tr><td class="l" colspan="60" style="color:var(--mut)">No stores</td></tr>'}
+        ${capRow(n, cols.length * per + per + 1)}</tbody></table></div>`;
     }
     function level() { return S.alert ? 'store' : S.path.length ? S.path[S.path.length - 1].next : S.view; }
     function gapLines(stores, rows) {
@@ -532,7 +542,8 @@
       const chips = [S.cat && !S.lock && `<button type="button" class="chip" data-clr="cat">${esc(cname(S.cat))} ✕</button>`,
         S.sub && bdReady() && `<button type="button" class="chip" data-clr="sub">${esc(S.bd.lab[S.sub] || '')} ✕</button>`,
         S.alert && `<button type="button" class="chip" data-clr="alert">${esc(ALN()[S.alert])} ✕</button>`,
-        S.q && `<button type="button" class="chip" data-clr="q">Store ${esc(S.q.toUpperCase())} ✕</button>`].filter(Boolean).join(' ');
+        S.q && `<button type="button" class="chip" data-clr="q">Store ${esc(S.q.toUpperCase())} ✕</button>`].filter(Boolean).join(' ')
+        + ((S.cat && !S.lock) || S.sub || S.alert || S.q || S.path.length ? ' <button type="button" class="chip" data-clr="all" style="background:var(--red);color:#fff;border-color:var(--red)">Clear all ✕</button>' : '');
       const shown = S.all ? lines : lines.slice(0, CAP);
       V.q('[data-ld="gap"]').innerHTML = `<div class="hd"><div><h2>Where the gaps are</h2><div class="sub">${S.sort === 'az' ? 'Name A–Z' : S.sort === 'hi' ? 'Highest % first' : 'Lowest % first'} · click a row to ${lv === 'store' ? 'see people' : 'open'}</div></div>
         <div class="pills"><span class="sub" style="margin:0 4px 0 0;font-weight:700">VIEW BY</span>${views().map(([v, l]) => `<button type="button" class="pill ${S.view === v && !S.alert && !S.path.length ? 'on' : ''}" data-vw="${v}">${v === 'dept' && bdReady() ? subKind() : l}</button>`).join('')}${sortSeg()}</div></div>
@@ -581,8 +592,25 @@
         <button type="button" class="btn s sm" data-x="closesd">✕ Close</button></div>
         <div class="tw"><table><thead><tr><th class="l">Dept</th><th>Required</th><th>Present</th><th class="l">Status</th><th class="l">Name</th><th class="l">Code</th><th>IN</th><th>OUT</th><th>Hours</th><th class="l">Punched from</th><th class="l">Photo · Statement</th></tr></thead>
         <tbody>${body || '<tr><td class="l" colspan="11" style="color:var(--mut)">Nothing required in this shift, nobody punched</td></tr>'}</tbody></table></div>
-        ${regs.length ? `<div class="sub" style="margin-top:10px;font-weight:700">Regulars not here today</div><div class="kv" style="margin-top:6px">${regs.map((a) => `<span class="tg amb">${esc(a.name)} · ${esc(cname(a.c))} · came ${a.days}/7</span>`).join('')}</div>` : ''}</div>`;
+        ${regs.length ? `<div class="sub" style="margin-top:10px;font-weight:700">Regulars not here today</div><div class="kv" style="margin-top:6px">${regs.map((a) => `<span class="tg amb">${esc(a.name)} · ${esc(cname(a.c))} · came ${a.days}/7</span>`).join('')}</div>` : ''}<div data-l3="1" style="margin-top:12px"><div class="hint">Loading last 3 days…</div></div></div>`;
       if (scroll) sdEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      last3(code, date, shift);
+    }
+    // v5.9: who came the last 3 days · IN / OUT per person (dash_store for D-1, D-2, D-3, cached)
+    async function last3(code, date, shift) {
+      const ds = [1, 2, 3].map((k) => addDays(date, -k));
+      const rs = await Promise.all(ds.map((d) => cached(`sd|${code}|${d}|${shift}`, d, () => rpc('dash_store', { p_token: me.token, p_store: code, p_date: d, p_shift: shift }))));
+      const box = sdEl.querySelector('[data-l3]'); if (!box || S.store !== code || S.date !== date) return;
+      const ppl = new Map();
+      rs.forEach((r, i) => { if (!r || !r.ok) return; (r.present || []).filter((a) => catOk(a.c)).forEach((a) => {
+        const o = ppl.get(a.id) || { name: a.name, code: a.code || '', c: a.c, d: [null, null, null] }; o.d[i] = a; ppl.set(a.id, o); }); });
+      const L = [...ppl.values()].sort((a, b) => cname(a.c).localeCompare(cname(b.c)) || a.name.localeCompare(b.name));
+      const cellOf = (a, c) => (!a ? '<td colspan="2" style="color:var(--red)">A</td>' : c === 'SEC' ? `<td colspan="2">${SGT[a.st] || '<span class="tg ok">P</span>'}</td>`
+        : `<td>${esc(a.first_in || '—')}</td><td>${a.last_out ? esc(a.last_out) : a.out_done ? 'OUT ✓' : '<span style="color:var(--amb);font-weight:700">no OUT</span>'}</td>`);
+      box.innerHTML = `<div class="sub" style="font-weight:700">Last 3 days · IN / OUT${S.cat ? ' · ' + esc(cname(S.cat)) : ''}</div>
+        <div class="tw"><table><thead><tr><th class="l" rowspan="2">Dept</th><th class="l" rowspan="2">Name</th>${ds.map((d) => `<th colspan="2" class="bl">${esc(fmtDay(d))}</th>`).join('')}</tr>
+        <tr>${ds.map(() => '<th class="bl">IN</th><th>OUT</th>').join('')}</tr></thead><tbody>
+        ${L.map((x) => `<tr><td class="l">${esc(cname(x.c))}</td><td class="l"><b>${esc(x.name)}</b> <small>${esc(x.code)}</small></td>${x.d.map((a) => cellOf(a, x.c)).join('')}</tr>`).join('') || '<tr><td class="l" colspan="8" style="color:var(--mut)">Nobody punched in the last 3 days</td></tr>'}</tbody></table></div>`;
     }
 
     // v5.7: one file, 3 tabs · Current (store rows ZFM → AM → Store) · ZFM · AM · Req / Avl / Gap / % per dept (or brand / vendor)
@@ -615,16 +643,21 @@
 
     /* ---------- events ---------- */
     const repaint = () => { S.all = false; paint(); };
+    function clearAll() { S.q = ''; const q = B('q'); if (q) q.value = ''; S.alert = ''; S.path = []; S.mx = []; S.open.clear(); S.sub = '';
+      if (!['am', 'rlpo', 'zfm'].includes(me.role)) { S.zfm = ''; S.am = ''; } else if (me.role === 'zfm') S.am = '';
+      if (!S.lock) S.cat = ''; fillSelects(); repaint(); }
     function setCat(c) { if (S.lock) return; S.cat = c; S.sub = ''; S.alert = ''; S.mx = []; repaint(); loadBrands(); }
     V.el.addEventListener('click', (e) => {
-      const m = e.target.closest('[data-nd],[data-mx],tr[data-mxk],[data-sort],[data-sub],[data-all]');
+      const m = e.target.closest('[data-nd],[data-mx],[data-mxc],tr[data-mxk],[data-sort],[data-sub],[data-all]');
       if (m && S.d) {
         if (m.dataset.nd) { const k = Number(m.dataset.nd); if (k !== S.ndays) { S.ndays = k; load({ days: 1 }); } return; }
         if (m.dataset.sort) { if (S.sort !== m.dataset.sort) { S.sort = m.dataset.sort; repaint(); } return; }
         if (m.dataset.sub != null) { S.sub = m.dataset.sub; S.alert = ''; repaint(); return; }
         if (m.dataset.all) { S.all = true; paint(); return; }
         if (m.dataset.mx != null) { S.mx = (S.mx || []).slice(0, Number(m.dataset.mx) + 1); repaint(); return; }
-        if (m.dataset.mxstore) { storeDetail(m.dataset.mxk); return; }   // store row → employee-wise IN / OUT / hours
+        if (m.dataset.mxstore) { storeDetail(m.dataset.mxk); return; }
+        if (m.dataset.mxt) { const k = m.dataset.mxt; if (S.open.has(k)) [...S.open].forEach((x) => { if (x === k || x.startsWith(k + '/')) S.open.delete(x); }); else S.open.add(k); paintMatrix(cx().stores); return; }
+        if (m.dataset.mxc) { S.open.clear(); paintMatrix(cx().stores); return; }   // store row → employee-wise IN / OUT / hours
         if (m.dataset.mxk != null && m.classList.contains('click')) { const start = me.role === 'zfm' ? 'am' : 'zfm', lv = (S.mx || []).length ? S.mx[S.mx.length - 1].next : start;
           (S.mx = S.mx || []).push({ key: lv, val: m.dataset.mxk, name: m.dataset.mxn, next: lv === 'zfm' ? 'am' : 'store' }); repaint(); }
         return;
@@ -639,6 +672,7 @@
       if (D.al) { S.alert = S.alert === D.al ? '' : D.al; S.path = []; repaint(); return; }
       if (D.vw) { S.view = D.vw; S.path = []; S.alert = ''; repaint(); return; }
       if (D.bc != null) { S.path = S.path.slice(0, Number(D.bc) + 1); S.alert = ''; repaint(); return; }
+      if (D.clr === 'all') { clearAll(); return; }
       if (D.clr) { if (D.clr === 'q') { S.q = ''; B('q').value = ''; } else if (D.clr === 'cat') { setCat(''); return; } else S[D.clr] = ''; repaint(); return; }
       if (D.day) { if (D.day > todayIST()) return; S.date = D.day; S.store = null; sdEl.innerHTML = ''; load(); return; }
       if (D.x === 'closesd') { S.store = null; sdEl.innerHTML = ''; return; }
@@ -669,6 +703,7 @@
     V.bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-f]'); if (!b) return;
       if (b.dataset.f === 'ref') fresh();
+      if (b.dataset.f === 'clr' && S.d) clearAll();
       if (b.dataset.f === 'xls') excel();
     });
     // live view refreshes itself every 5 minutes while visible
@@ -1082,7 +1117,7 @@
     const team = ['am', 'zfm', 'admin'].includes(me.role), canEdit = ['am', 'admin'].includes(me.role) && !me.view_by;
     const title = me.role === 'am' ? 'My stores & team' : team ? 'Store team' : 'My stores';
     V.el.insertAdjacentHTML('beforeend', `<div class="toolrow"><div><h1 class="pt">${esc(title)}</h1><div class="sub" data-tm="sub"></div></div>
-      <span class="ftl"><input class="f" data-tm="q" placeholder="Find store" style="width:180px">${team ? '' : '<button type="button" class="btn sm" data-tm="xls">⬇ Excel</button>'}</span></div>
+      <span class="ftl"><input class="f" type="search" data-tm="q" placeholder="🔍 Store code / name" style="width:200px">${team ? '' : '<button type="button" class="btn sm" data-tm="xls">⬇ Excel</button>'}</span></div>
       ${['am', 'admin'].includes(me.role) && !me.view_by ? '<div class="note i">✏️ Edit store data: change staff name / vendor, delete a wrong punch, break shift, week off, phone link, HK split and actual count directly. Reason is mandatory; everything shows in Approvals → History as "Direct by AM".</div>' : ''}
       ${team ? '<div class="note">One login per post. People register themselves at first login inside the store. If someone left, mark the post vacant so the new person can register.</div>' : ''}
       <div data-tm="list">${spin}</div>`);
@@ -1410,7 +1445,7 @@
     const V = mount(root, { bar: false });
     const S = { date: addDays(todayIST(), -1), ov: null, io: null, path: [], open: '' };
     V.el.insertAdjacentHTML('beforeend', `<div class="toolrow"><div><h1 class="pt">Not followed</h1><div class="sub">Who did not follow the punch rules on the day: IN without OUT (Security then counts absent), required but not come, audit selfie missed, approvals still pending. Tap a row to go down ZFM → AM → Store → staff.</div></div>
-      <span class="ftl"><input class="f" type="date" data-n="date" value="${S.date}" max="${todayIST()}" style="width:150px"><button type="button" class="btn sm" data-n="xls">⬇ Excel</button></span></div>
+      <span class="ftl"><input class="f" type="search" data-n="q" placeholder="🔍 Store code / name" style="width:200px"><input class="f" type="date" data-n="date" value="${S.date}" max="${todayIST()}" style="width:150px"><button type="button" class="btn sm" data-n="xls">⬇ Excel</button></span></div>
       <div class="kpis k4" data-n="kpi">${spin}</div><div class="card"><div data-n="bc" class="sub" style="margin-bottom:6px"></div><div data-n="tbl"></div></div>`);
     const q = (k) => V.q(`[data-n="${k}"]`);
     const cn = (id) => { const c = ((S.ov && S.ov.categories) || []).find((x) => x.id === id); return c ? catName(c) : id; };
@@ -1435,7 +1470,9 @@
     function paint() {
       const all = storeLines();
       let lines = all; S.path.forEach((p) => { lines = lines.filter((x) => x[p.key] === p.val); });
-      const lv = S.path.length ? S.path[S.path.length - 1].next : start();
+      const qq = (q('q').value || '').trim().toUpperCase();   // v5.9: store code / name search → straight to store rows
+      if (qq) lines = lines.filter((x) => x.code.includes(qq) || x.name.toUpperCase().includes(qq));
+      const lv = qq ? 'store' : S.path.length ? S.path[S.path.length - 1].next : start();
       const sum = (arr) => arr.reduce((a, x) => ({ n: a.n + 1, req: a.req + x.req, inn: a.inn + x.inn, no: a.no + x.no, nc: a.nc + x.nc, sf: a.sf + x.sf, pd: a.pd + x.pd }), { n: 0, req: 0, inn: 0, no: 0, nc: 0, sf: 0, pd: 0 });
       const t = sum(lines);
       const R = 'var(--red)', A = 'var(--amb)', G = 'var(--ok)', sm = (x) => `<small class="sub">${x}</small>`;
@@ -1467,6 +1504,7 @@
         ['Store-wise', all.map((x) => ({ ZFM: x.zfmN, AM: x.amN, Store: x.code, 'Store name': x.name, ...cols(x) }))], ['Staff IN no OUT', staff]], `3PA_Not_followed_${S.date}.xlsx`);
     }
     V.el.addEventListener('change', (e) => { if (e.target.dataset.n === 'date' && e.target.value) { S.date = e.target.value; S.path = []; S.open = ''; load(); } });
+    V.el.addEventListener('input', (e) => { if (e.target.dataset.n === 'q' && S.io) { S.open = ''; paint(); } });
     V.el.addEventListener('click', (e) => {
       if (e.target.closest('[data-n="xls"]')) { excel(); return; }
       const b = e.target.closest('[data-n-bc]'); if (b) { S.path = S.path.slice(0, Number(b.dataset.nBc) + 1); S.open = ''; paint(); return; }

@@ -499,3 +499,33 @@ button.pie{font:inherit;cursor:pointer}
 button.iocard{cursor:pointer}button.iocard:hover{box-shadow:0 0 0 2px #f3b5b5}
 @media (max-width:640px){.iorow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 button.lnk{background:none;border:0;padding:0;color:var(--pri);font:inherit;font-weight:700;cursor:pointer}
+
+/* ===== v5.9 MCT layout (desktop shell): gradient header · navy tabs · Admin sub-tabs · compact ===== */
+.shell.mct{display:block;min-height:100vh}
+.mct .mtop{display:flex;align-items:center;gap:12px;padding:7px 18px;background:linear-gradient(110deg,#0B1E3F,#173B70 55%,#1565C0);color:#fff}
+.mct .mtop .lg{background:#fff;border-radius:6px;padding:3px 6px;display:flex}.mct .mtop .lg img{height:24px;display:block}
+.mct .mttl b{display:block;font-size:15px}.mct .mttl small{font-size:11px;color:#B5C8E6}
+.mct .mtop .sp{flex:1}
+.mct .mwho{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.2}.mct .mwho small{display:block;color:#B5C8E6;font-size:10.5px}
+.mct .mwho .av{width:26px;height:26px;border-radius:50%;background:#E91E8C;display:grid;place-items:center;font-weight:700}
+.mct .mchip{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:20px;padding:3px 10px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;max-width:150px}
+.mct .mchip option{color:#1A2130}
+.mct .mtabs{display:flex;gap:2px;background:#0B1E3F;padding:0 18px;position:sticky;top:0;z-index:20;overflow-x:auto}
+.mct .msub{display:flex;gap:2px;background:#E7EEF8;padding:4px 18px;border-bottom:1px solid #D6E0EE;overflow-x:auto;flex-wrap:wrap}
+.mct .tb{border:0;background:none;font:inherit;font-size:12.5px;font-weight:700;padding:8px 13px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.mct .mtabs .tb{color:#DCE6F4;border-radius:7px 7px 0 0}.mct .mtabs .tb:hover{color:#fff}
+.mct .mtabs .tb.on{background:var(--bg);color:#0F2547}
+.mct .msub .tb{color:#0D47A1;border-radius:6px;padding:5px 11px;font-size:12px}.mct .msub .tb.on{background:#0F2547;color:#fff}
+.mct .tb .bd{background:#C0392B;color:#fff;font-size:10px;border-radius:9px;padding:0 6px;font-weight:700}
+.mct .bar{position:static;padding:7px 18px}.mct .wrap{padding:10px 18px 22px;gap:12px}
+.mct .kpis{gap:10px}.mct .kpi{padding:8px 12px;border-radius:8px;border-left:3px solid var(--k,#1565C0)}.mct .kpi .v{font-size:20px}.mct .kpi .l{font-size:10.5px}.mct .kpi .d{font-size:11px}
+.mct .card{border-radius:8px;padding:10px 14px}
+.mct th{font-size:11px;padding:5px 7px;background:#EAF0F8;color:#0D47A1}.mct td{padding:4px 7px;font-size:12.5px}
+.mct .mxt thead tr:first-child th{background:#DCE6F4}
+.mct .mxt tr.tt td{background:#0F2547!important;color:#fff;font-weight:700}.mct .mxt tr.tt td .tg{filter:none}
+.mct .mxt tr.l2 td{background:#FAFCFF}.mct .mxt tr.l2 td.l{padding-left:24px}.mct .mxt tr.l3 td{background:#F6F8FC}.mct .mxt tr.l3 td.l{padding-left:42px}
+.mct .mxt td.bud,.mct .mxt th.bud{color:#8A94A3}
+.mct .mxt .tgl{display:inline-block;width:14px;color:#1565C0;font-size:10px}
+.mct .wk7 td,.mct .wk7 th{text-align:center}.mct .wk7 td.l,.mct .wk7 th.l{text-align:left}
+@media(max-width:760px){.mct .mtop{flex-wrap:wrap;padding:6px 10px}.mct .mwho,.mct .mttl small{display:none}.mct .mtabs,.mct .msub{padding:0 6px}.mct .bar,.mct .wrap{padding-left:10px;padding-right:10px}}
+html.force-mobile .shell.mct{display:block}
