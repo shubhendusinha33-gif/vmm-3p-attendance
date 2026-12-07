@@ -861,7 +861,13 @@
       if (!ok && !note) { toast('Remark is mandatory to reject.'); V.q('[data-brm]').focus(); return; }
       if (!window.confirm(`${ok ? 'Approve' : 'Reject'} ${ids.length} request${pl(ids.length)}?`)) return;
       S.busy = true; V.el.querySelectorAll('[data-bulk-go]').forEach((b) => { b.disabled = true; });
-      const r = await rpc('cr_decide_bulk', { p_token: me.token, p_ids: ids, p_approve: ok, p_note: note || null });
+      // v5.9c: server takes max 500 per call; select-all can be 1,000+. Send in chunks of 400.
+      let r = { ok: true, done: 0, failed: [] };
+      for (let i = 0; i < ids.length && r.ok; i += 400) {
+        const part = await rpc('cr_decide_bulk', { p_token: me.token, p_ids: ids.slice(i, i + 400), p_approve: ok, p_note: note || null });
+        if (!part || !part.ok) { r = part || { ok: false, error: 'NETWORK' }; break; }
+        r.done += part.done || 0; r.failed = r.failed.concat(part.failed || []);
+      }
       S.busy = false;
       if (!r || !r.ok) { toast(errText(r && r.error)); V.el.querySelectorAll('[data-bulk-go]').forEach((b) => { b.disabled = false; }); return; }
       const bad = r.failed || [];

@@ -116,7 +116,7 @@ begin
   select * into ref from punches where associate_id = p_assoc and work_date = p_date order by ts limit 1;
   insert into punches(associate_id, store_code, category_id, brand, vendor, work_date, kind, ts, shift, device_kind, mod_emp, photo_status)
   values (p_assoc, p_store, coalesce(ref.category_id, a.category_id), coalesce(ref.brand, a.brand, ''), coalesce(ref.vendor, a.vendor),
-          p_date, p_kind, v_ts, coalesce(ref.shift, 'M'), 'fix', p_by, 'none');
+          p_date, p_kind, v_ts, coalesce(ref.shift, 'M'), 'mod', p_by, 'none');
   update punches x set kind = case when y.rn % 2 = 1 then 'IN' else 'OUT' end
   from (select id, row_number() over (order by ts) rn from punches where associate_id = p_assoc and work_date = p_date) y
   where x.id = y.id and x.kind is distinct from case when y.rn % 2 = 1 then 'IN' else 'OUT' end;
