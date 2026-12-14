@@ -345,7 +345,8 @@
           active: r.active === undefined || r.active === '' ? (ex0 ? !!ex0.active : true) : yes(r.active),
           store_email: g(r, 'sm_mail', 'store_email', 'store_mail'), am_email: g(r, 'am_mail', 'am_email'), zfm_email: g(r, 'zfm_email', 'zfm_mail') };
         const rl = g(r, 'rlpo_mail', 'rlpo').toLowerCase(), sg = g(r, 'sg_set', 'sg_shift', 'shift_set').replace(/\s*hr?s?$/i, ''), hk = g(r, 'hk_total', 'hk');
-        const clash = (e, role) => { const u = users.find((x) => x.emp_code === e); return u && u.role !== role ? u.role : ''; };
+        const free = (u, role) => u && u.role === 'store' && !u.active && (role === 'am' || role === 'zfm');   // v5.9d: a store login that was made vacant (inactive) can be promoted to AM / ZFM
+        const clash = (e, role) => { const u = users.find((x) => x.emp_code === e); return u && u.role !== role && !free(u, role) ? (u.role === 'store' ? `store login (${u.post || 'SM'} ${u.store_code || ''}, still active: mark it vacant first)` : u.role) : ''; };
         const bad = !/^[A-Z]{2}\d{2}$/.test(o.store_code) ? 'Store Code must be 2 letters + 2 digits' : !o.name ? 'Name missing' : seen.has(o.store_code) ? 'Store Code repeated in file'
           : (o.lat && isNaN(+o.lat)) || (o.lng && isNaN(+o.lng)) ? 'Lat / Lng not a number'
           : o.am_emp && clash(o.am_emp, 'am') ? `AM Code ${o.am_emp} already exists as ${clash(o.am_emp, 'am')}` : o.zfm_emp && clash(o.zfm_emp, 'zfm') ? `ZFM Code ${o.zfm_emp} already exists as ${clash(o.zfm_emp, 'zfm')}`
@@ -353,7 +354,7 @@
           : sg && !['8', '12'].includes(sg) ? 'SG Set must be 8 or 12' : hk && (!Number.isInteger(+hk) || +hk < 0) ? 'HK Total must be a whole number' : null;
         if (bad) { res.errors.push({ row: i + 2, msg: bad, data: r }); return; }
         [['am', o.am_emp, g(r, 'am_name'), o.am_email], ['zfm', o.zfm_emp, g(r, 'zfm_name'), o.zfm_email]].forEach(([role, code, nm, em]) => {
-          if (!code || users.some((x) => x.emp_code === code)) return;
+          if (!code || users.some((x) => x.emp_code === code && !free(x, role))) return;
           const k = people.get(code); if (!k) people.set(code, { emp_code: code, name: nm || code, role, email: em, active: true }); else if (!k.email && em) k.email = em;
         });
         seen.add(o.store_code);
