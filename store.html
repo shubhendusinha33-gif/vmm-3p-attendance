@@ -57,8 +57,8 @@
 </head>
 <body>
 <div id="root"></div>
-<script src="assets/app.js?v=5.9e"></script>
-<script src="assets/store-app.js?v=5.9e"></script>
+<script src="assets/app.js?v=5.9f"></script>
+<script src="assets/store-app.js?v=5.9f"></script>
 <script>
 let me = null, sh = null, tab = 'td', date = todayIST(), shift = 'B', cats = {}, day = null, hk = null, crs = [], editTypes = ['compoff', 'staff'];
 let assoc = null, rqFilter = 'all', tdView = 'day', mtdMonth = todayIST().slice(0, 7), mtd = null, mtdPct = null, pnCat = null, lastRef = '', lastTouch = Date.now();
@@ -882,7 +882,9 @@ function ratingGate(rp) {
   Idle.start({ minutes: me.idle_min || 60 });
   // v5.4 punch alerts: phone push (consent) + in-page pop-up/sound while the app is open (skipped when push is on, to avoid double alerts)
   Push.state().then((st) => { pushSt = st; paintPush(); });
-  Live.start(me, { showStore: false, skip: () => pushSt === 'on' });
+  const syncNow = () => { if (document.hidden || document.querySelector('.ov') || todayIST() !== bootDay) return; day = null; try { loadDay(); if ($('#pnRoster')) loadRoster(); } catch (e) {} };   // v5.9e: SM / ASM / DM see each other's punches
+  window.addEventListener('pa-sync', syncNow); document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+  Live.start(me, { showStore: false, skip: () => pushSt === 'on', onNew: syncNow });
   shift = istNow().getHours() < 14 ? 'M' : 'B';
   const [ctx] = await Promise.all([rpc('punch_context', { p_store: me.store_code }), loadCr()]);
   if (ctx && ctx.categories) ctx.categories.forEach((c) => { cats[c.id] = c; });
@@ -896,5 +898,5 @@ function ratingGate(rp) {
   setInterval(() => { if (!document.hidden && Date.now() - lastTouch < 25 * 60000 && tab === 'td' && tdView === 'day' && date === todayIST() && !document.querySelector('.ov')) loadDay(); }, 120000);
 })();
 </script>
-<script src="assets/pwa.js?v=5.9e"></script></body>
+<script src="assets/pwa.js?v=5.9f"></script></body>
 </html>

@@ -23,11 +23,49 @@ async function vapid() {
   return true;
 }
 
+
+async function sendAll(subs: any[], payload: string, ttl = 3600) {
+  let sent = 0;
+  const run = async (s: any) => {
+    try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: ttl, urgency: "high" }); sent++; }
+    catch (e: any) { const c = e?.statusCode || 0; if (c === 404 || c === 410) await sb.from("push_subs").delete().eq("id", s.id); }
+  };
+  for (let i = 0; i < subs.length; i += 40) await Promise.all(subs.slice(i, i + 40).map(run));
+  return sent;
+}
+const chunk = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+async function subsBy(col: "store_code" | "emp_code", vals: string[]) {
+  const out: any[] = [];
+  for (const c of chunk(vals, 120)) { const { data } = await sb.from("push_subs").select("id, endpoint, p256dh, auth, store_code, emp_code, users!inner(active)").in(col, c); out.push(...(data || [])); }
+  return out.filter((x: any) => x.users?.active !== false);
+}
+
+// admin / ZFM / AM → "alert stores" (session + scope + rate limit are checked inside alert_authorize)
+async function alertStores(body: Record<string, unknown>) {
+  const token = String(body.token || "");
+  if (!/^[0-9a-f-]{36}$/i.test(token)) return json({ ok: false, error: "BAD_TOKEN" }, 400);
+  const stores = Array.isArray(body.stores) ? body.stores.map((x) => String(x).toUpperCase()).filter((x) => /^[A-Z]{2}\d{2}$/.test(x)).slice(0, 900) : [];
+  if (!(await vapid())) return json({ ok: false, error: "NO_VAPID" }, 500);
+  const { data: a, error } = await sb.rpc("alert_authorize", { p_token: token, p_stores: stores, p_msg: body.msg ? String(body.msg) : null });
+  if (error || !a || !a.ok) return json({ ok: false, error: (a && a.error) || error?.message || "DENIED" });
+  const st = await subsBy("store_code", a.stores);
+  const am = a.ams.length ? await subsBy("emp_code", a.ams) : [];
+  const seen = new Set(st.map((x: any) => x.id));
+  const amOnly = am.filter((x: any) => !seen.has(x.id));
+  const tag = "al" + Date.now();
+  const mk = (url: string) => JSON.stringify({ title: `⚠ ${a.from}`, body: a.msg, tag, url, sound: true, urgent: true });
+  const sentStore = await sendAll(st, mk("store.html#td"));
+  const sentAm = await sendAll(amOnly, mk("admin.html"));
+  const withDev = new Set(st.map((x: any) => x.store_code));
+  return json({ ok: true, stores: a.stores.length, stores_reached: a.stores.filter((x: string) => withDev.has(x)).length, devices: sentStore + sentAm });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ ok: false, error: "METHOD" }, 405);
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return json({ ok: false, error: "BAD_JSON" }, 400); }
+  if (body.action === "alert") return await alertStores(body);
   if (body.action !== "notify") return json({ ok: false, error: "UNKNOWN_ACTION" }, 400);
   const store = String(body.store || "").toUpperCase();
   if (!/^[A-Z]{2}\d{2}$/.test(store)) return json({ ok: false, error: "BAD_STORE" }, 400);
@@ -56,7 +94,7 @@ Deno.serve(async (req) => {
     const payload = JSON.stringify({
       title: `Punch ${p.kind} · ${a.name || ""}`,
       body: `${p.categories?.name || a.category_id || ""}${p.vendor || a.vendor ? " · " + (p.vendor || a.vendor) : ""} · ${p.kind === "IN" ? t : "OUT ✓"} · ${src}`,
-      tag: `p${p.id}`, url: "store.html#td",
+      tag: `p${p.id}`, url: "store.html#td", sync: true,
     });
     for (const s of live as any[]) {
       try {

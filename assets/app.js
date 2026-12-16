@@ -304,6 +304,7 @@ function errText(e) {
     ALREADY_PENDING: t('alreadyPending'), EDIT_TYPE_OFF: t('editTypeOff'), REASON_REQUIRED: t('reasonRequired'), POST_TAKEN: t('postTaken', { post: '', store: '', name: '', emp: '' }),
     EMP_ELSEWHERE: t('empElsewhere', { where: '—' }), ALREADY_DECIDED: 'Already decided by someone else.', DUPLICATE_NAME: 'Another associate in this store already has this name.', ADMIN_PROTECTED: 'Admin PIN cannot be reset here. Admin changes it with Change PIN.', FORBIDDEN: t('forbidden'),
     SAME_DEPT_ONLY: lang() === 'hi' ? 'दोनों नाम एक ही विभाग के होने चाहिए।' : 'Both names must be in the same department.',
+    TOO_SOON: lang() === 'hi' ? 'अभी अभी अलर्ट भेजा है, 45 सेकंड रुकें।' : 'Alert just sent. Wait 45 seconds.',
     SM_ASM_ONLY: lang() === 'hi' ? 'यह सिर्फ़ SM / ASM कर सकते हैं।' : 'Only SM / ASM can do this.',
     NOTE_REQUIRED: 'Remark is mandatory to reject.', TOO_OLD: lang() === 'hi' ? 'सिर्फ़ आज और कल के पंच बदले जा सकते हैं।' : 'Only today and yesterday can be changed.',
     SELFIE_PUNCH: lang() === 'hi' ? 'ऑडिट सेल्फी वाला पंच डिलीट नहीं हो सकता।' : 'A punch with the audit selfie cannot be deleted.',
@@ -982,6 +983,7 @@ const Live = {
     if (!r || !r.ok) return;
     const first = this.last == null; this.last = r.last;
     if (first || !r.rows || !r.rows.length) return;
+    if (this.opts.onNew) { try { this.opts.onNew(r.rows); } catch (e) {} }   // v5.9e: another MOD punched → this phone refreshes its roster
     if (this.opts.skip && this.opts.skip()) return;
     this.unseen += r.rows.length; this._title();
     if (this.paused()) return;

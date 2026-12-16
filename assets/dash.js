@@ -556,6 +556,7 @@
         D.forEach((c) => { const x = o.d[c] || (o.d[c] = { q: 0, p: 0, z: 0, n: 0 }); let q = 0, pp = 0; (eix.get(s.code) || []).forEach((r) => { if (r.c === c) { q += r.req; pp += Math.min(r.p, r.req); } }); const pn = punchedN(s.code, c); x.q += q; x.p += pp; x.n += pn; if (q && !pp && !pn) x.z++; }); });
       const L = [...g.values()].sort((a, b) => D.reduce((t, c) => t + (b.d[c] ? b.d[c].z : 0), 0) - D.reduce((t, c) => t + (a.d[c] ? a.d[c].z : 0), 0) || b.st - a.st || a.n.localeCompare(b.n));
       const tot = { st: list.length, d: {} }; D.forEach((c) => { tot.d[c] = L.reduce((o, x) => { const y = x.d[c] || {}; return { q: o.q + (y.q || 0), p: o.p + (y.p || 0), z: o.z + (y.z || 0), n: o.n + (y.n || 0) }; }, { q: 0, p: 0, z: 0, n: 0 }); });
+      S.nobList = list.map((x) => x.code); S.nobDepts = D.map((c) => (c === 'SEC' ? 'SG' : c)).join(' / ');
       const leaf = lv === 'store', adm = ['admin', 'hodept'].includes(me.role);
       const dc = (x, bold) => { x = x || { q: 0, p: 0, z: 0, n: 0 }; const gp = x.q - x.p;
         return `<td class="bl">${fmt(x.q)}</td><td>${fmt(x.p)}</td><td style="color:${gp ? 'var(--red)' : 'var(--mut)'};font-weight:700">${gp ? '-' + fmt(gp) : '0'}</td>
@@ -564,7 +565,9 @@
       const head = { zfm: 'ZFM', am: 'AM', store: 'Store' }[lv];
       box.innerHTML = `<div class="hd"><div><h2>Stores where ${esc(D.map((c) => (c === 'SEC' ? 'SG' : c)).join(' / '))} has not punched · who owns them</h2>
           <div class="sub">${S.shift === 'B' ? 'Both shifts' : SHN[S.shift]} · as per store split (Req*) · ${leaf ? 'click a store for staff' : 'click a row to see its stores'} · worst first</div></div>
-          <button type="button" class="chip" data-clr="alert" style="background:var(--red);color:#fff;border-color:var(--red)">Close list ✕</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="chip" data-alnob="1" style="background:var(--acc);color:#fff;border-color:var(--acc)" ${list.length ? '' : 'disabled'}>🔔 Alert ${list.length} store${pl(list.length)}</button>
+          <button type="button" class="chip" data-clr="alert" style="background:var(--red);color:#fff;border-color:var(--red)">Close list ✕</button></div></div>
+        <div data-alform hidden></div>
         ${tops.length ? `<div class="seg" role="radiogroup" aria-label="Group by" style="margin:6px 0">${tops.map(([v, l]) => `<button type="button" role="radio" aria-checked="${lv === v && !S.nobF}" data-mxtop="${v}" class="${lv === v && !S.nobF ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
         ${S.nobF ? `<div class="bc" style="margin:6px 0"><button type="button" data-nobf="">All</button> › <b>${esc(S.nobF.name)}</b></div>` : ''}
         <div class="tw"><table class="mxt"><thead><tr><th class="l" rowspan="2">${head}</th>${leaf ? `${me.role !== 'am' ? '<th class="l" rowspan="2">AM</th>' : ''}${adm ? '<th class="l" rowspan="2">ZFM</th>' : ''}` : '<th rowspan="2">Stores</th>'}
@@ -694,6 +697,24 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && V.alive() && sdEl.innerHTML) closeSd(); });
     const fixHeads = () => V.el.querySelectorAll('.tw thead').forEach((t) => { if (t.rows.length > 1) { const h = t.rows[0].getBoundingClientRect().height; for (let i = 1; i < t.rows.length; i++) t.rows[i].querySelectorAll('th').forEach((th) => { th.style.top = h + 'px'; }); } });
     new MutationObserver(() => { cancelAnimationFrame(S.fh); S.fh = requestAnimationFrame(fixHeads); }).observe(V.el, { childList: true, subtree: true });
+    // v5.9e: 🔔 push (with sound) to every SM / ASM / DM login of the listed stores + their AMs
+    function alertForm() {
+      const f = V.q('[data-alform]'); if (!f || !S.nobList || !S.nobList.length) return;
+      const n = S.nobList.length;
+      f.hidden = false; f.innerHTML = `<div class="note w" style="margin:8px 0"><b>Alert ${n} store${pl(n)}</b> · SM / ASM / DM of each store and its AM get a push with sound.
+        <textarea class="f" data-almsg rows="2" maxlength="160" style="width:100%;margin-top:6px">${esc(S.nobDepts)}: nobody has punched at your store yet. Please check and punch IN now.</textarea>
+        <div style="margin-top:6px;display:flex;gap:8px"><button type="button" class="btn sm" data-alsend>Send alert</button><button type="button" class="btn s sm" data-alcancel>Cancel</button><span class="sub" data-alres style="align-self:center;margin:0"></span></div></div>`;
+    }
+    async function alertSend(btn) {
+      const f = V.q('[data-alform]'), res = f.querySelector('[data-alres]'), msg = f.querySelector('[data-almsg]').value.trim();
+      btn.disabled = true; res.textContent = 'Sending…';
+      try {
+        const r = await (await fetch(`${CONFIG.url}/functions/v1/push`, { method: 'POST', headers: { apikey: CONFIG.key, Authorization: `Bearer ${CONFIG.key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'alert', token: me.token, stores: S.nobList, msg }) })).json();
+        if (r.ok) { res.innerHTML = `<b style="color:var(--grn,#0a7)">Sent ✓</b> ${r.stores_reached} of ${r.stores} stores reached (${r.devices} phones)${r.stores_reached < r.stores ? ` · ${r.stores - r.stores_reached} stores have notifications OFF` : ''}`; }
+        else { res.innerHTML = `<span style="color:var(--red)">${esc(errText(r.error))}</span>`; btn.disabled = false; }
+      } catch (e) { res.innerHTML = '<span style="color:var(--red)">Network error</span>'; btn.disabled = false; }
+    }
     function setCat(c) { if (S.lock) return; S.cat = c; S.sub = ''; S.alert = ''; S.mx = []; repaint(); loadBrands(); }
     V.el.addEventListener('click', (e) => {
       const nb = e.target.closest('[data-nobk],[data-nobs],[data-nobf]');
@@ -717,6 +738,9 @@
           (S.mx = S.mx || []).push({ key: lv, val: m.dataset.mxk, name: m.dataset.mxn, next: lv === 'zfm' ? 'am' : 'store' }); repaint(); }
         return;
       }
+      if (e.target.closest('[data-alnob]')) { alertForm(); return; }
+      if (e.target.closest('[data-alcancel]')) { const f = V.q('[data-alform]'); if (f) { f.hidden = true; f.innerHTML = ''; } return; }
+      { const b = e.target.closest('[data-alsend]'); if (b) { alertSend(b); return; } }
       const t = e.target.closest('[data-cat],[data-sh],[data-cp],[data-al],[data-vw],[data-bc],[data-clr],[data-day],[data-x],tr.click');
       if (!t || !S.d) return;
       const D = t.dataset;
