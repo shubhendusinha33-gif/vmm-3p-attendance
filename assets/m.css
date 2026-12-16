@@ -1,3 +1,4 @@
+@font-face{font-family:'Sora';src:url(fonts/sora.woff2) format('woff2');font-weight:100 800;font-style:normal;font-display:swap}
 /* v5.9g · phone skin (≤760px only). Desktop is untouched. Palettes: bo (default on phones) · vn · vl · ml */
 html:root[data-pal="bo"]{--pri:#FF8A1F;--pri-d:#F5F5F5;--pri-l:#1C1C1E;--acc:#FF8A1F;--acc-l:#2A1A0A;--side:#000;--wk:#555;--thead:#1C1C1E;--ink:#F5F5F5;--mut:#8E8E93;--line:#1F1F22;--bg:#000;--card:#121212;--hover:#1C1C1E;--track:#2A2A2E;--grey:#6B6B70;--ok:#3DDC97;--ok-l:#0F2A20;--red:#FF6B6B;--red-l:#341516;--amb:#FFB84D;--amb-l:#332407;color-scheme:dark}
 html:root[data-pal="vn"]{--pri:#FF2E93;--pri-d:#FFFFFF;--pri-l:#1A2759;--acc:#FF2E93;--acc-l:#3A1230;--side:#0A1230;--wk:#4455A0;--thead:#1A2759;--ink:#FFFFFF;--mut:#9AA6D1;--line:#1C2860;--bg:#0A1230;--card:#121C45;--hover:#1A2759;--track:#26346F;--grey:#7480B0;--ok:#3DDC97;--ok-l:#0F2A3A;--red:#FF6B6B;--red-l:#3A1530;--amb:#FFB84D;--amb-l:#332A20;color-scheme:dark}
@@ -48,4 +49,28 @@ html:root[data-pal="ml"]{--pri:#C6FF3D;--pri-d:#F4F4F6;--pri-l:#1B1B25;--acc:#C6
   .mct .tw thead tr:first-child th:first-child{z-index:5}
   .mct .mxt thead th,.mct .tw thead th{background:var(--card)!important;color:var(--mut)!important}
   .mct .tw thead th.bl{background:var(--hover)!important}
+  /* CRED-style type + motion */
+  html:root{--font:'Sora','Roboto',system-ui,-apple-system,'Segoe UI',sans-serif}
+  body,button,input,select,textarea{letter-spacing:-.005em}
+  .mct h1,.mct h2,.mct .kpi b,.mct .iocard b{letter-spacing:-.02em;font-weight:700}
+  .mct .kpi b,.mct td,.mct th{font-variant-numeric:tabular-nums}
+  @keyframes mRise{from{opacity:0;transform:translateY(22px) scale(.985)}to{opacity:1;transform:none}}
+  @keyframes mPop{0%{opacity:0;transform:scale(.88)}60%{transform:scale(1.03)}100%{opacity:1;transform:none}}
+  @keyframes mSheet{from{transform:translateY(100%)}to{transform:none}}
+  @keyframes mFade{from{opacity:0}to{opacity:1}}
+  html.mi .mct main .card,html.mi .mct main .kpis>*,html.mi .mct main .iorow>*{animation:mRise .62s cubic-bezier(.2,.9,.25,1) backwards}
+  html.mi .mct main .kpis>*:nth-child(2){animation-delay:.05s}html.mi .mct main .kpis>*:nth-child(3){animation-delay:.1s}
+  html.mi .mct main .kpis>*:nth-child(4){animation-delay:.15s}html.mi .mct main .kpis>*:nth-child(5){animation-delay:.2s}
+  html.mi .mct main .kpis>*:nth-child(n+6){animation-delay:.26s}
+  html.mi .mct main .card:nth-of-type(2){animation-delay:.08s}html.mi .mct main .card:nth-of-type(3){animation-delay:.16s}
+  html.mi .mct main .card:nth-of-type(n+4){animation-delay:.22s}
+  html.mi .mct main .iorow>*{animation-name:mPop}
+  .mct .mtabs{transition:transform .35s cubic-bezier(.2,.9,.25,1)}
+  .mct .mtabs a,.mct .mtabs button{transition:background .28s,color .28s,transform .2s}
+  .mct button,.mct .chip,.mct .kpi,.mct .iocard,.mct [data-cat],.mct .lvctl button{transition:transform .18s cubic-bezier(.2,.9,.25,1),background .25s,box-shadow .25s}
+  .mct button:active,.mct .chip:active,.mct button.kpi:active,.mct .iocard:active,.mct [data-cat]:active{transform:scale(.95)}
+  [data-ld="sd"]:not(:empty)>.card{animation:mSheet .5s cubic-bezier(.2,.9,.25,1) both!important}
+  [data-ld="sd"]:not(:empty){animation:mFade .35s ease both}
+  .lvbox>*{animation:mRise .5s cubic-bezier(.2,.9,.25,1) both}
+  @media(prefers-reduced-motion:reduce){html.mi .mct *,[data-ld="sd"] *{animation:none!important}.mct *{transition:none!important}}
 }
