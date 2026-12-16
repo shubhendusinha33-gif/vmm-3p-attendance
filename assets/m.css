@@ -41,4 +41,11 @@ html:root[data-pal="ml"]{--pri:#C6FF3D;--pri-d:#F4F4F6;--pri-l:#1B1B25;--acc:#C6
   .mct .foot{text-align:center;font-size:10.5px;color:var(--mut);padding:0 0 10px}
   [data-ld="sd"]:not(:empty){padding:8px}
   [data-ld="sd"]:not(:empty)>.card{border-radius:26px 26px 0 0;min-height:60vh;margin-top:12vh}
+  /* freeze first column (store / AM / dept name) when a table is scrolled right-to-left */
+  .mct .tw{-webkit-overflow-scrolling:touch}
+  .mct .tw tbody td:first-child,.mct .tw tbody th:first-child,.mct .tw thead tr:first-child th:first-child{position:sticky;left:0;max-width:34vw;overflow:hidden;text-overflow:ellipsis;background:var(--card);box-shadow:2px 0 0 var(--line),6px 0 8px -6px rgba(0,0,0,.55)}
+  .mct .tw tbody td:first-child,.mct .tw tbody th:first-child{z-index:2}
+  .mct .tw thead tr:first-child th:first-child{z-index:5}
+  .mct .mxt thead th,.mct .tw thead th{background:var(--card)!important;color:var(--mut)!important}
+  .mct .tw thead th.bl{background:var(--hover)!important}
 }
