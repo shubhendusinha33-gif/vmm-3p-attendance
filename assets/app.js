@@ -582,7 +582,7 @@ function legacyModal(html, onSubmit) {
 
 /* ---------- theme (9 palettes + dark), saved per device ---------- */
 const Theme = {
-  PALS: [['p3', 'Slate & Orange (default)'], ['p1', 'Indigo & Teal'], ['p2', 'Teal & Violet'], ['p4', 'Plum & Sky'], ['p5', 'Navy & Cyan'],
+  PALS: [['bo', 'Black & Orange (phone default)'], ['vn', 'VMM Navy & Magenta'], ['vl', 'VMM Light'], ['ml', 'Midnight Lime'], ['p3', 'Slate & Orange (desktop default)'], ['p1', 'Indigo & Teal'], ['p2', 'Teal & Violet'], ['p4', 'Plum & Sky'], ['p5', 'Navy & Cyan'],
     ['p6', 'Charcoal & Violet'], ['p7', 'Espresso & Teal'], ['p8', 'Wine & Blue'], ['cur', 'Blue & Pink']],
   KEY: '3pa_theme', DARK: '3pa_dark',
   _get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -590,12 +590,12 @@ const Theme = {
   _paint(pal, dark) {
     const r = document.documentElement;
     if (!pal || pal === 'p3' || !this.PALS.some((p) => p[0] === pal)) delete r.dataset.pal; else r.dataset.pal = pal;
-    if (dark) r.dataset.theme = 'dark'; else delete r.dataset.theme;
+    if (dark || ['bo', 'vn', 'ml'].includes(pal)) r.dataset.theme = 'dark'; else delete r.dataset.theme;
     document.dispatchEvent(new CustomEvent('themechange', { detail: { pal: this.pal(), dark: this.isDark() } }));
   },
   pal() { return document.documentElement.dataset.pal || 'p3'; },
   isDark() { return document.documentElement.dataset.theme === 'dark'; },
-  apply() { this._paint(this._get(this.KEY), this._get(this.DARK) === '1'); },
+  apply() { let k = this._get(this.KEY); if (!k && window.matchMedia && matchMedia('(max-width:760px)').matches) k = 'bo'; this._paint(k, this._get(this.DARK) === '1'); },   // v5.9g: phones open on Black & Orange
   set(pal) { this._put(this.KEY, pal || 'p3'); this._paint(pal, this.isDark()); },
   setDark(on) { this._put(this.DARK, on ? '1' : ''); this._paint(this.pal(), !!on); },
   toggleDark() { this.setDark(!this.isDark()); return this.isDark(); },
