@@ -114,6 +114,10 @@
     const defView = { am: 'store', rlpo: 'store', zfm: 'am' }[me.role] || 'zfm';
     const S = { date: todayIST(), shift: 'B', upto: '', zfm: '', am: '', q: '', cat: '', sub: '', sort: 'hi', alert: '', ndays: 7, weekN: null, wix: null, mx: [],
       view: 'dept', path: [], d: null, week: null, y: null, store: null, seq: 0, lock: '', lines: [], lv: '', bd: null, rt: null, cx: null, all: false, bud: null, open: new Set() };
+    // v5.9n: phone-app Home (installed PWA on a phone, or ?home=1). Web browsers keep the full dashboard.
+    const mq = (q) => !!(window.matchMedia && matchMedia(q).matches);
+    const HOMEMODE = me.role !== 'store' && mq('(max-width:760px)') && (mq('(display-mode: standalone)') || navigator.standalone === true || /[?&]home=1/.test(location.search));
+    S.vw = HOMEMODE ? 'home' : 'det';
     const CACHE = new Map();   // v5.5: answers kept in memory → clicks never wait for the network twice
     function cached(key, date, fn) {
       const c = CACHE.get(key), ttl = date >= todayIST() ? 60000 : 36e5;
@@ -328,6 +332,7 @@
         <div class="card"><h2>Dept-wise · required vs present</h2><div class="sub">${S.lock ? '' : 'Click a dept to filter.'}</div><div data-ld="lad"></div></div>
       </div>
       <div class="card" data-ld="gap"></div>`;
+      if (HOMEMODE) { mainEl.classList.toggle('hv', S.vw === 'home'); document.documentElement.classList.toggle('mhome', S.vw === 'home'); mainEl.insertAdjacentHTML('afterbegin', S.vw === 'home' ? '<div data-ld="home"></div>' : '<button type="button" class="mback" data-vw="home">‹ Home</button>'); }
       const c = cx();
       if (!S.painted) { S.painted = true; setTimeout(() => mainEl.classList.add('noanim'), 600); }   // bars grow once, not on every click
       paintKpis(); paintStrip(); paintTrend(c.stores); paintLadder(c.raw); paintMatrix(c.stores); paintGap(c.stores, c.rows);
@@ -366,7 +371,37 @@
         + `<button type="button" class="kpi fl" data-x="noout" style="border-top:3px solid #B26A00"><span class="l">IN, no OUT</span><span class="v" style="color:var(--amb)">${g ? fmt(g.no) : '…'}</span><span class="d">${g && g.sec ? `Security ${fmt(g.sec)} · ` : ''}tap for list</span></button>`
         + K('#C0392B', esc(nobLabel()), `<span style="color:var(--red)">${nob}</span>`, S.alert === 'nob' ? 'Showing ✓ · tap to clear' : 'stores · tap to filter', 'nob')
         + K('#1E8E3E', 'Stores at 100%', fmt(full), yd(full, y && y.full, 0));
+      if (HOMEMODE) paintHome();
     }
+    function paintHome() {   // v5.9n: CRED-style phone Home
+      const box = V.q('[data-ld="home"]'); if (!box || !S.d) return;
+      const c = cx(), tot = totals(c.rows), tp = pct(tot.p, tot.req), gap = Math.max(tot.req - tot.p, 0), d = S.d;
+      const hr = parseInt(String(d.now || '12').slice(0, 2), 10), gr = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+      const first = String(me.name || '').trim().split(/\s+/)[0] || 'there';
+      const ydP = S.y && !S.sub ? totals(rowsOf(S.y, c.set)).p : null, df = ydP == null ? null : tot.p - ydP;
+      const nobSet = new Set(alertStores('nob').map((x) => x.s)), live = isToday() && !S.upto;
+      const sm = new Map(c.stores.map((s) => [s.code, s])), by = new Map();
+      c.rows.filter((x) => catOk(x.c)).forEach((x) => {
+        const s = sm.get(x.s); if (!s) return;
+        const key = me.role === 'am' ? x.s : (s.am || '—'), o = by.get(key) || { key, name: me.role === 'am' ? (s.name || x.s) : (s.am_name || s.am || '—'), gap: 0, st: new Map() };
+        const g = Math.max(x.req - x.p, 0); o.gap += g; o.st.set(x.s, (o.st.get(x.s) || 0) + g); by.set(key, o); });
+      const owners = [...by.values()].filter((o) => o.gap > 0).sort((a, b) => b.gap - a.gap);
+      const ini = (n) => String(n).split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+      const rowH = (o) => { const gs = [...o.st.values()].filter((g) => g > 0).length, nb = [...o.st.keys()].filter((k) => nobSet.has(k)).length;
+        return `<button type="button" class="hrow" ${me.role === 'am' ? `data-hm-st="${esc(o.key)}"` : `data-hm-am="${esc(o.key)}"`}><span class="av">${esc(ini(o.name))}</span><span class="nm"><b>${esc(o.name)}</b><small>${me.role === 'am' ? 'store' : gs + ' store' + pl(gs) + ' with gap'}${nb ? ' · nobody in ' + nb : ''}</small></span><span class="gp">-${fmt(o.gap)}</span></button>`; };
+      const cs = cats();
+      box.innerHTML = `<div class="hgreet"><small>${gr}</small><b>${esc(first)}</b></div>
+        ${S.lock ? '' : `<div class="hchips"><button type="button" class="${!S.cat ? 'on' : ''}" data-cat="">All</button>${cs.map((x) => `<button type="button" class="${S.cat === x.id ? 'on' : ''}" data-cat="${esc(x.id)}">${esc(catName(x))}</button>`).join('')}</div>`}
+        <div class="hhero"><span class="hl">${esc(S.cat ? cname(S.cat) : 'All depts')} present · ${live ? 'today · live' : esc(fmtDay(d.date))}</span>
+          <div class="hn"><b>${tp}</b><i>%</i></div>
+          ${df == null ? '' : `<span class="hd ${df >= 0 ? 'up' : 'dn'}">${df >= 0 ? '▲' : '▼'} ${fmt(Math.abs(df))} ${df >= 0 ? 'more' : 'less'} than yesterday</span>`}
+          <div class="hbar"><i style="width:${Math.min(tp, 100)}%"></i></div></div>
+        <div class="htiles"><div><b>${fmt(tot.req)}</b><small>REQ</small></div><div><b>${fmt(tot.p)}</b><small>PRESENT</small></div><div class="r"><b>${fmt(gap)}</b><small>GAP</small></div><div class="a"><b>${nobSet.size}</b><small>NOBODY</small></div></div>
+        <div class="hsec"><h3>Who owns the gap</h3><button type="button" class="hall" data-vw="det">View all</button></div>
+        ${owners.length ? owners.slice(0, 6).map(rowH).join('') : '<div class="hint" style="padding:14px 4px">No gap right now 🎉</div>'}
+        <button type="button" class="hdet" data-vw="det">Open full dashboard ›</button>`;
+    }
+
     function paintTrend(stores) {   // v5.9: table, no chart · click a day
       const n = S.nGot || 7, end = S.weekEnd || S.date, ds = Array.from({ length: n }, (_, i) => addDays(end, i - (n - 1)));
       const set = new Set(stores.map((s) => s.code));
@@ -717,6 +752,12 @@
     }
     function setCat(c) { if (S.lock) return; S.cat = c; S.sub = ''; S.alert = ''; S.mx = []; repaint(); loadBrands(); }
     V.el.addEventListener('click', (e) => {
+      const hm = HOMEMODE && e.target.closest('[data-vw],[data-hm-am],[data-hm-st]');
+      if (hm && S.d) {   // v5.9n: Home ⇄ details
+        if (hm.dataset.vw) { S.vw = hm.dataset.vw; paint(); window.scrollTo(0, 0); return; }
+        if (hm.dataset.hmAm) { S.am = hm.dataset.hmAm; S.view = 'store'; S.cx = null; fillSelects(); }
+        S.vw = 'det'; paint(); window.scrollTo(0, 0); if (hm.dataset.hmSt) storeDetail(hm.dataset.hmSt); return;
+      }
       const nb = e.target.closest('[data-nobk],[data-nobs],[data-nobf]');
       if (nb && S.d) {   // v5.9c: nobody list drill · ZFM/AM row → its stores · store row → staff
         if (nb.dataset.nobs) { storeDetail(nb.dataset.nobs); return; }
