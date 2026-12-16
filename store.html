@@ -57,8 +57,8 @@
 </head>
 <body>
 <div id="root"></div>
-<script src="assets/app.js?v=5.9d"></script>
-<script src="assets/store-app.js?v=5.9d"></script>
+<script src="assets/app.js?v=5.9e"></script>
+<script src="assets/store-app.js?v=5.9e"></script>
 <script>
 let me = null, sh = null, tab = 'td', date = todayIST(), shift = 'B', cats = {}, day = null, hk = null, crs = [], editTypes = ['compoff', 'staff'];
 let assoc = null, rqFilter = 'all', tdView = 'day', mtdMonth = todayIST().slice(0, 7), mtd = null, mtdPct = null, pnCat = null, lastRef = '', lastTouch = Date.now();
@@ -538,11 +538,35 @@ function editDialog(a) {
     <label>${esc(t('vendor'))}<input class="f" name="vd" maxlength="60" value="${esc(a.vendor || '')}"></label>
     ${brands.length ? `<label>${esc(t('brand'))}<select class="f" name="br">${brands.map((x) => `<option ${x === a.brand ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>` : ''}</div>
     ${rmkField(true)}${directNote()}<div class="note r" data-e hidden></div>
-    <div class="mx"><button type="button" class="btn s" data-close>✕</button><button type="button" class="btn" data-ok>${esc(L('Save', 'सेव करें'))}</button></div>`);
+    <div class="mx"><button type="button" class="btn s" data-close>✕</button><button type="button" class="btn" data-ok>${esc(L('Save', 'सेव करें'))}</button></div>
+    <button type="button" class="btn r" data-merge style="margin-top:10px;width:100%">🔀 ${esc(L('Entered twice? Merge into the right name', 'दो बार एंट्री? सही नाम में मर्ज करें'))}</button>`);
+  md.querySelector('[data-merge]').addEventListener('click', () => { md.close(); mergeDialog(a); });
   md.querySelector('[name="rmk"]').dataset.req = '1';
   const q = (n) => md.querySelector(`[name="${n}"]`);
   md.querySelector('[data-ok]').addEventListener('click', (e) => directCall(md, e.currentTarget, 'store_staff_edit',
     { p_associate: Number(a.id), p_name: q('nm').value.trim(), p_vendor: q('vd').value.trim(), p_brand: q('br') ? q('br').value : null }, L('Saved', 'सेव हो गया')));
+}
+// v5.9d: same person entered twice → pick the RIGHT name; all punches / requests / week-offs of this one move to it. Nothing is erased.
+function mergeDialog(a) {
+  const opts = staffList(false).filter((x) => String(x.id) !== String(a.id) && x.c === a.c);
+  const md = modal(`<h3>🔀 ${esc(L('Merge duplicate', 'डुप्लिकेट मर्ज करें'))}</h3>
+    <div class="note w">${esc(L('This entry', 'यह एंट्री'))}: <b>${esc(a.name)}</b> ${esc(L('is the duplicate. Pick the RIGHT name below. All punches of this entry move to it and this extra name is removed. No attendance data is lost.', 'डुप्लिकेट है। नीचे सही नाम चुनें। इसके सारे पंच उसमें चले जाएंगे और यह अतिरिक्त नाम हट जाएगा। कोई अटेंडेंस डेटा नहीं मिटता।'))}</div>
+    <div class="dlist" style="margin-top:8px;max-height:38vh;overflow:auto">${opts.length ? opts.map((x) => `<label class="post" style="cursor:pointer"><span><input type="radio" name="keep" value="${x.id}"> <b>${esc(x.name)}</b> <small>${esc(x.code || '')}</small></span></label>`).join('') : `<div class="note i">${esc(L('No other staff of this department in this store.', 'इस स्टोर में इस विभाग का कोई और स्टाफ नहीं।'))}</div>`}</div>
+    ${rmkField(true)}<div class="note r" data-e hidden></div>
+    <div class="mx"><button type="button" class="btn s" data-close>✕</button><button type="button" class="btn r" data-ok>${esc(L('Merge', 'मर्ज करें'))}</button></div>`);
+  md.querySelector('[name="rmk"]').dataset.req = '1';
+  md.querySelector('[data-ok]').addEventListener('click', async (e) => {
+    const err = md.querySelector('[data-e]'), sel = md.querySelector('[name="keep"]:checked'), rm = md.querySelector('[name="rmk"]').value.trim();
+    err.hidden = false;
+    if (!sel) { err.textContent = L('Pick the right name.', 'सही नाम चुनें।'); return; }
+    if (rm.length < 5) { err.textContent = L('Write a reason (min 5 letters).', 'कारण लिखें (कम से कम 5 अक्षर)।'); return; }
+    e.currentTarget.disabled = true;
+    const r = await rpc('store_staff_merge', { p_token: me.token, p_dup: Number(a.id), p_keep: Number(sel.value), p_reason: rm });
+    e.currentTarget.disabled = false;
+    if (!r || !r.ok) { err.textContent = errText(r && r.error); return; }
+    md.close(); toast(L('Merged into ', 'मर्ज हुआ: ') + (r.name || '')); day = null; $('#tdBody') && ($('#tdBody').innerHTML = '<div class="spin"></div>'); loadDay(); loadCr();
+    if ($('#pnRoster')) loadRoster();
+  });
 }
 async function delDialog(a) {
   const md = modal(`<h3>🗑️ ${esc(L('Delete duplicate punch', 'डुप्लिकेट पंच डिलीट'))}</h3><div class="sub">${esc(a.name)} · ${esc(fmtDay(date))}</div><div data-pl><div class="spin"></div></div>
