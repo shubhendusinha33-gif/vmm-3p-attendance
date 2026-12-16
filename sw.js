@@ -1,5 +1,5 @@
 /* 3rd Party Attendance: PWA service worker · web push + app-shell cache. Data (Supabase, other origins) is NEVER cached. */
-const CACHE = 'pa-5.9o';
+const CACHE = 'pa-5.9p';
 const SHELL = ['offline.html', 'assets/icon-192.png', 'assets/icon-512.png', 'assets/logo.png', 'assets/fonts/sora.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

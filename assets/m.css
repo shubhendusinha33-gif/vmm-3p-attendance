@@ -98,4 +98,6 @@ html:root[data-pal="ml"]{--pri:#C6FF3D;--pri-d:#F4F4F6;--pri-l:#1B1B25;--acc:#C6
   .hrow .gp{font-weight:700;color:var(--red);background:var(--red-l);border-radius:999px;padding:6px 11px;font-size:14px}
   .hdet{background:transparent;border:1px dashed var(--line);color:var(--mut);border-radius:18px;padding:14px;font-weight:600;margin-top:4px}
   html.mhome .lvctl{display:none!important}
+  .htiles button{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 6px;text-align:center;color:inherit}.htiles button.a{border-color:var(--amb)}
+  .htog{display:flex;background:var(--hover);border-radius:999px;padding:3px}.htog button{border:0;background:transparent;color:var(--mut);font-weight:700;font-size:12.5px;padding:7px 16px;border-radius:999px;transition:background .25s,color .25s}.htog button.on{background:var(--acc);color:#111}
 }

@@ -332,7 +332,7 @@
         <div class="card"><h2>Dept-wise · required vs present</h2><div class="sub">${S.lock ? '' : 'Click a dept to filter.'}</div><div data-ld="lad"></div></div>
       </div>
       <div class="card" data-ld="gap"></div>`;
-      if (HOMEMODE) { mainEl.classList.toggle('hv', S.vw === 'home'); document.documentElement.classList.toggle('mhome', S.vw === 'home'); mainEl.insertAdjacentHTML('afterbegin', S.vw === 'home' ? '<div data-ld="home"></div>' : '<button type="button" class="mback" data-vw="home">‹ Home</button>'); }
+      if (HOMEMODE) { mainEl.classList.toggle('hv', S.vw === 'home'); document.documentElement.classList.toggle('mhome', S.vw === 'home'); mainEl.insertAdjacentHTML('afterbegin', S.vw === 'home' ? '<div data-ld="home"></div>' : '<button type="button" class="mback" data-hv="home">‹ Home</button>'); }
       const c = cx();
       if (!S.painted) { S.painted = true; setTimeout(() => mainEl.classList.add('noanim'), 600); }   // bars grow once, not on every click
       paintKpis(); paintStrip(); paintTrend(c.stores); paintLadder(c.raw); paintMatrix(c.stores); paintGap(c.stores, c.rows);
@@ -381,14 +381,19 @@
       const ydP = S.y && !S.sub ? totals(rowsOf(S.y, c.set)).p : null, df = ydP == null ? null : tot.p - ydP;
       const nobSet = new Set(alertStores('nob').map((x) => x.s)), live = isToday() && !S.upto;
       const sm = new Map(c.stores.map((s) => [s.code, s])), by = new Map();
+      const gb = ['admin', 'hodept'].includes(me.role) ? (S.hmBy || 'zfm') : me.role === 'zfm' ? 'am' : 'store';
       c.rows.filter((x) => catOk(x.c)).forEach((x) => {
         const s = sm.get(x.s); if (!s) return;
-        const key = me.role === 'am' ? x.s : (s.am || '—'), o = by.get(key) || { key, name: me.role === 'am' ? (s.name || x.s) : (s.am_name || s.am || '—'), gap: 0, st: new Map() };
+        const key = gb === 'store' ? x.s : gb === 'zfm' ? (s.zfm || '—') : (s.am || '—');
+        const nm = gb === 'store' ? (s.name || x.s) : gb === 'zfm' ? (s.zfm_name || s.zfm || '—') : (s.am_name || s.am || '—');
+        const o = by.get(key) || { key, name: nm, gap: 0, st: new Map() };
         const g = Math.max(x.req - x.p, 0); o.gap += g; o.st.set(x.s, (o.st.get(x.s) || 0) + g); by.set(key, o); });
       const owners = [...by.values()].filter((o) => o.gap > 0).sort((a, b) => b.gap - a.gap);
       const ini = (n) => String(n).split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+      const attr = { zfm: 'data-hm-z', am: 'data-hm-am', store: 'data-hm-st' }[gb];
       const rowH = (o) => { const gs = [...o.st.values()].filter((g) => g > 0).length, nb = [...o.st.keys()].filter((k) => nobSet.has(k)).length;
-        return `<button type="button" class="hrow" ${me.role === 'am' ? `data-hm-st="${esc(o.key)}"` : `data-hm-am="${esc(o.key)}"`}><span class="av">${esc(ini(o.name))}</span><span class="nm"><b>${esc(o.name)}</b><small>${me.role === 'am' ? 'store' : gs + ' store' + pl(gs) + ' with gap'}${nb ? ' · nobody in ' + nb : ''}</small></span><span class="gp">-${fmt(o.gap)}</span></button>`; };
+        return `<button type="button" class="hrow" ${attr}="${esc(o.key)}"><span class="av">${esc(ini(o.name))}</span><span class="nm"><b>${esc(o.name)}</b><small>${gb === 'store' ? 'store' : gs + ' store' + pl(gs) + ' with gap'}${nb ? ' · nobody in ' + nb : ''}</small></span><span class="gp">-${fmt(o.gap)}</span></button>`; };
+      const tog = ['admin', 'hodept'].includes(me.role) ? `<div class="htog"><button type="button" data-hm-by="zfm" class="${gb === 'zfm' ? 'on' : ''}">ZFM</button><button type="button" data-hm-by="am" class="${gb === 'am' ? 'on' : ''}">AM</button></div>` : '';
       const cs = cats();
       box.innerHTML = `<div class="hgreet"><small>${gr}</small><b>${esc(first)}</b></div>
         ${S.lock ? '' : `<div class="hchips"><button type="button" class="${!S.cat ? 'on' : ''}" data-cat="">All</button>${cs.map((x) => `<button type="button" class="${S.cat === x.id ? 'on' : ''}" data-cat="${esc(x.id)}">${esc(catName(x))}</button>`).join('')}</div>`}
@@ -396,10 +401,10 @@
           <div class="hn"><b>${tp}</b><i>%</i></div>
           ${df == null ? '' : `<span class="hd ${df >= 0 ? 'up' : 'dn'}">${df >= 0 ? '▲' : '▼'} ${fmt(Math.abs(df))} ${df >= 0 ? 'more' : 'less'} than yesterday</span>`}
           <div class="hbar"><i style="width:${Math.min(tp, 100)}%"></i></div></div>
-        <div class="htiles"><div><b>${fmt(tot.req)}</b><small>REQ</small></div><div><b>${fmt(tot.p)}</b><small>PRESENT</small></div><div class="r"><b>${fmt(gap)}</b><small>GAP</small></div><div class="a"><b>${nobSet.size}</b><small>NOBODY</small></div></div>
-        <div class="hsec"><h3>Who owns the gap</h3><button type="button" class="hall" data-vw="det">View all</button></div>
+        <div class="htiles"><div><b>${fmt(tot.req)}</b><small>REQ</small></div><div><b>${fmt(tot.p)}</b><small>PRESENT</small></div><div class="r"><b>${fmt(gap)}</b><small>GAP</small></div><button type="button" class="a" data-hv="nob"><b>${nobSet.size}</b><small>NOBODY ›</small></button></div>
+        <div class="hsec"><h3>Who owns the gap</h3>${tog}</div>
         ${owners.length ? owners.slice(0, 6).map(rowH).join('') : '<div class="hint" style="padding:14px 4px">No gap right now 🎉</div>'}
-        <button type="button" class="hdet" data-vw="det">Open full dashboard ›</button>`;
+        <button type="button" class="hdet" data-hv="det">Open full dashboard ›</button>`;
     }
 
     function paintTrend(stores) {   // v5.9: table, no chart · click a day
@@ -752,11 +757,15 @@
     }
     function setCat(c) { if (S.lock) return; S.cat = c; S.sub = ''; S.alert = ''; S.mx = []; repaint(); loadBrands(); }
     V.el.addEventListener('click', (e) => {
-      const hm = HOMEMODE && e.target.closest('[data-vw],[data-hm-am],[data-hm-st]');
+      const hm = HOMEMODE && e.target.closest('[data-hv],[data-hm-z],[data-hm-am],[data-hm-st],[data-hm-by]');
       if (hm && S.d) {   // v5.9n: Home ⇄ details
-        if (hm.dataset.vw) { S.vw = hm.dataset.vw; paint(); window.scrollTo(0, 0); return; }
-        if (hm.dataset.hmAm) { S.am = hm.dataset.hmAm; S.view = 'store'; S.cx = null; fillSelects(); }
-        S.vw = 'det'; paint(); window.scrollTo(0, 0); if (hm.dataset.hmSt) storeDetail(hm.dataset.hmSt); return;
+        const dv = hm.dataset;
+        if (dv.hmBy) { S.hmBy = dv.hmBy; paintHome(); return; }
+        if (dv.hv === 'nob') { S.vw = 'det'; S.alert = 'nob'; S.path = []; S.nobF = null; paint(); const g = V.q('[data-ld="gap"]'); if (g) g.scrollIntoView({ block: 'start' }); return; }
+        if (dv.hv) { S.vw = dv.hv; paint(); window.scrollTo(0, 0); return; }
+        if (dv.hmZ) { S.zfm = dv.hmZ; S.am = ''; S.view = 'am'; S.cx = null; fillSelects(); }
+        if (dv.hmAm) { S.am = dv.hmAm; S.view = 'store'; S.cx = null; fillSelects(); }
+        S.vw = 'det'; paint(); window.scrollTo(0, 0); if (dv.hmSt) storeDetail(dv.hmSt); return;
       }
       const nb = e.target.closest('[data-nobk],[data-nobs],[data-nobf]');
       if (nb && S.d) {   // v5.9c: nobody list drill · ZFM/AM row → its stores · store row → staff
