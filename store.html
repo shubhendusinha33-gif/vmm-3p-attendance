@@ -884,7 +884,7 @@ function ratingGate(rp) {
   Push.state().then((st) => { pushSt = st; paintPush(); });
   const syncNow = () => { if (document.hidden || document.querySelector('.ov') || todayIST() !== bootDay) return; day = null; try { loadDay(); if ($('#pnRoster')) loadRoster(); } catch (e) {} };   // v5.9e: SM / ASM / DM see each other's punches
   window.addEventListener('pa-sync', syncNow); document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
-  Live.start(me, { showStore: false, skip: () => pushSt === 'on', onNew: syncNow });
+  Live.start(me, { showStore: false, skip: () => true, onNew: syncNow });
   shift = istNow().getHours() < 14 ? 'M' : 'B';
   const [ctx] = await Promise.all([rpc('punch_context', { p_store: me.store_code }), loadCr()]);
   if (ctx && ctx.categories) ctx.categories.forEach((c) => { cats[c.id] = c; });
