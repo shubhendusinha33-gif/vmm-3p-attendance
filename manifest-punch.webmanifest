@@ -1,0 +1,37 @@
+{
+  "name": "3PA Punch",
+  "short_name": "3PA Punch",
+  "start_url": "punch.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1E293B",
+  "theme_color": "#1E293B",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./punch.html",
+  "description": "Associate punch IN / OUT",
+  "lang": "en-IN",
+  "orientation": "portrait",
+  "categories": [
+    "business",
+    "productivity"
+  ]
+}

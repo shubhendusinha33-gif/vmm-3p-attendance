@@ -559,3 +559,13 @@ body.snipping .snipb,body.snipping [data-snip="page"]{visibility:hidden}
 .tdt td,.tdt th{padding:7px 8px}.tdt td.bud{color:var(--mut)}.tdt tr.tt td{font-weight:800;background:var(--thead)}
 @media (min-width:760px){.acg{grid-template-columns:repeat(3,1fr)}}
 .mapp .snipb{display:none}
+
+/* v5.9e: pinned table headers · store drill as overlay */
+.tw{overflow:auto;max-height:68vh}
+.tw thead th{position:sticky;top:0;z-index:3}
+[data-ld="sd"]:not(:empty){position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.55);overflow:auto;padding:14px 14px 28px}
+[data-ld="sd"]:not(:empty)>.card{max-width:1280px;margin:0 auto;box-shadow:0 14px 44px rgba(0,0,0,.35)}
+[data-ld="sd"] .hd{position:sticky;top:-1px;z-index:6;background:var(--card);padding-bottom:6px}
+body:has([data-ld="sd"]:not(:empty)){overflow:hidden}
+.astrip{display:none}
+.dv,.dv.noanim{animation-fill-mode:backwards!important}   /* no leftover transform → fixed overlay stays on the screen */

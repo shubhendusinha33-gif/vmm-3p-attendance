@@ -7,7 +7,31 @@
   "background_color": "#1E293B",
   "theme_color": "#1E293B",
   "icons": [
-    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./store.html",
+  "description": "Store staff attendance \u00b7 punch, roster, requests",
+  "lang": "en-IN",
+  "orientation": "portrait",
+  "categories": [
+    "business",
+    "productivity"
   ]
 }

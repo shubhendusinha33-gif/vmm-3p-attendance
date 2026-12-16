@@ -183,13 +183,14 @@
       const d = S.d; if (d.date < d.today) return true; if (d.date > d.today) return false;
       return d.now >= (S.shift === 'E' ? d.alert_e : d.alert_m);
     }
+    const punchedN = (s, c) => (S.ioIx && S.ioIx.get(s + '|' + c)) || 0;   // v5.9e: staff with any IN today in this store+dept · mis-punch / IN-only is NOT 'nobody'
     function alertStores(k) {
       const c = cx(); if (c.memo[k]) return c.memo[k];
       return (c.memo[k] = alertCalc(k, c));
     }
     function alertCalc(k, c) {
       const d = S.d, sc = c.stores, set = c.set, rows = c.rows;
-      const zero = (cs) => rows.filter((x) => cs.includes(x.c) && x.req > 0 && x.p === 0).map((x) => ({ s: x.s, info: `${cname(x.c)}${x.k ? ' ' + (S.bd.lab[x.k] || '') : ''} 0 of ${x.req}`, miss: x.req }));
+      const zero = (cs) => rows.filter((x) => cs.includes(x.c) && x.req > 0 && x.p === 0 && !punchedN(x.s, x.c)).map((x) => ({ s: x.s, info: `${cname(x.c)}${x.k ? ' ' + (S.bd.lab[x.k] || '') : ''} 0 of ${x.req}`, miss: x.req }));
       if (k === 'hk') return zero(['HK']);
       if (k === 'sec') return zero(['SEC']);
       if (k === 'nob') {
@@ -244,6 +245,7 @@
       if (S.upto && r.date === r.today && S.upto > r.now) S.upto = '';
       S.lock = r.categories.length === 1 ? r.categories[0].id : '';
       if (S.lock) S.cat = S.lock; else if (S.cat && !hasCat(S.cat)) { S.cat = ''; S.sub = ''; }
+      if (!S.lock && !S.catInit) { S.catInit = true; if (hasCat('HK')) S.cat = 'HK'; }   // v5.9e: opens on HK
       fillSelects(); paint();
       if (me.role !== 'store') cached(`bud|${date}`, date, () => rpc('dash_bud', { p_token: me.token, p_date: date })).then((b) => {   // v5.9: BUD column
         if (seq !== S.seq || !V.alive() || !b || !b.ok) return; const m = new Map(); b.rows.forEach(([st, c, n]) => m.set(st + '|' + c, n)); S.bud = m; paintMatrix(cx().stores); paintKpis(); });
@@ -319,7 +321,6 @@
         <div class="pills"><div class="seg">${SHIFTS.map(([v, l]) => `<button type="button" data-sh="${v}" class="${S.shift === v ? 'on' : ''}">${l}</button>`).join('')}</div>${tsel}</div></div>
       ${subRow}
       <div class="kpis" data-ld="kpis"></div>
-      <div class="astrip" data-ld="strip"></div>
       <div class="card" data-ld="mx"></div>
       <div class="cols">
         <div class="card"><div class="hd"><div><h2>Last ${S.ndays} days · present %</h2><div class="sub">End of day${S.cat ? ' · ' + esc(cname(S.cat)) : ''}. ${today ? 'Today is live. ' : ''}Click a day to open it.</div></div>
@@ -386,7 +387,8 @@
       const date = S.date, shift = S.shift;
       cached(`io|${date}|${shift}`, date, () => rpc('dash_inout', { p_token: me.token, p_date: date, p_shift: shift })).then((r) => {
         if (seq !== S.seq || !V.alive()) return;
-        S.io = r && r.ok ? r : false; const el = V.q('[data-io]'); if (el) el.innerHTML = ioHtml(); paintKpis();
+        S.io = r && r.ok ? r : false; S.ioIx = new Map(); if (S.io) S.io.rows.forEach(([st, c, a]) => S.ioIx.set(st + '|' + c, a)); if (S.cx) S.cx.memo = {};
+        const el = V.q('[data-io]'); if (el) el.innerHTML = ioHtml(); paintKpis(); if (S.cx) { paintMatrix(cx().stores); if (S.alert === 'nob') paintNob(cx().stores); }
       });
     }
     function ioSum() {
@@ -551,13 +553,13 @@
       list.forEach((s) => { const k = K[lv](s); let o = g.get(k);
         if (!o) g.set(k, (o = { k, n: N[lv](s), am: s.am_name || s.am || '—', zfm: s.zfm_name || s.zfm || '—', st: 0, d: {} }));
         o.st++;
-        D.forEach((c) => { const x = o.d[c] || (o.d[c] = { q: 0, p: 0, z: 0 }); let q = 0, pp = 0; (eix.get(s.code) || []).forEach((r) => { if (r.c === c) { q += r.req; pp += Math.min(r.p, r.req); } }); x.q += q; x.p += pp; if (q && !pp) x.z++; }); });
+        D.forEach((c) => { const x = o.d[c] || (o.d[c] = { q: 0, p: 0, z: 0, n: 0 }); let q = 0, pp = 0; (eix.get(s.code) || []).forEach((r) => { if (r.c === c) { q += r.req; pp += Math.min(r.p, r.req); } }); const pn = punchedN(s.code, c); x.q += q; x.p += pp; x.n += pn; if (q && !pp && !pn) x.z++; }); });
       const L = [...g.values()].sort((a, b) => D.reduce((t, c) => t + (b.d[c] ? b.d[c].z : 0), 0) - D.reduce((t, c) => t + (a.d[c] ? a.d[c].z : 0), 0) || b.st - a.st || a.n.localeCompare(b.n));
-      const tot = { st: list.length, d: {} }; D.forEach((c) => { tot.d[c] = L.reduce((o, x) => { const y = x.d[c] || {}; return { q: o.q + (y.q || 0), p: o.p + (y.p || 0), z: o.z + (y.z || 0) }; }, { q: 0, p: 0, z: 0 }); });
+      const tot = { st: list.length, d: {} }; D.forEach((c) => { tot.d[c] = L.reduce((o, x) => { const y = x.d[c] || {}; return { q: o.q + (y.q || 0), p: o.p + (y.p || 0), z: o.z + (y.z || 0), n: o.n + (y.n || 0) }; }, { q: 0, p: 0, z: 0, n: 0 }); });
       const leaf = lv === 'store', adm = ['admin', 'hodept'].includes(me.role);
-      const dc = (x, bold) => { x = x || { q: 0, p: 0, z: 0 }; const gp = x.q - x.p;
+      const dc = (x, bold) => { x = x || { q: 0, p: 0, z: 0, n: 0 }; const gp = x.q - x.p;
         return `<td class="bl">${fmt(x.q)}</td><td>${fmt(x.p)}</td><td style="color:${gp ? 'var(--red)' : 'var(--mut)'};font-weight:700">${gp ? '-' + fmt(gp) : '0'}</td>
-          <td class="l">${leaf && !bold ? (x.q && !x.p ? '<span class="tg red">Nobody</span>' : x.p < x.q ? `<span class="tg amb">Short ${x.q - x.p}</span>` : x.q ? '<span class="tg ok">OK</span>' : '<span class="tg grey">Not required</span>')
+          <td class="l">${leaf && !bold ? (x.q && !x.p ? (x.n ? '<span class="tg amb">Punched · not P yet</span>' : '<span class="tg red">Nobody</span>') : x.p < x.q ? `<span class="tg amb">Short ${x.q - x.p}</span>` : x.q ? '<span class="tg ok">OK</span>' : '<span class="tg grey">Not required</span>')
             : x.z ? `<span class="tg red">${bold ? '<b>' + x.z + '</b>' : x.z} store${pl(x.z)}</span>` : '<span class="tg grey">0</span>'}</td>`; };
       const head = { zfm: 'ZFM', am: 'AM', store: 'Store' }[lv];
       box.innerHTML = `<div class="hd"><div><h2>Stores where ${esc(D.map((c) => (c === 'SEC' ? 'SG' : c)).join(' / '))} has not punched · who owns them</h2>
@@ -633,7 +635,7 @@
         <div class="tw"><table><thead><tr><th class="l">Dept</th><th>Required</th><th>Present</th><th class="l">Status</th><th class="l">Name</th><th class="l">Code</th><th>IN</th><th>OUT</th><th>Hours</th><th class="l">Punched from</th><th class="l">Photo · Statement</th></tr></thead>
         <tbody>${body || '<tr><td class="l" colspan="11" style="color:var(--mut)">Nothing required in this shift, nobody punched</td></tr>'}</tbody></table></div>
         ${regs.length ? `<div class="sub" style="margin-top:10px;font-weight:700">Regulars not here today</div><div class="kv" style="margin-top:6px">${regs.map((a) => `<span class="tg amb">${esc(a.name)} · ${esc(cname(a.c))} · came ${a.days}/7</span>`).join('')}</div>` : ''}<div data-l3="1" style="margin-top:12px"><div class="hint">Loading last 3 days…</div></div></div>`;
-      if (scroll) sdEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      
       last3(code, date, shift);
     }
     // v5.9: who came the last 3 days · IN / OUT per person (dash_store for D-1, D-2, D-3, cached)
@@ -685,7 +687,13 @@
     const repaint = () => { S.all = false; paint(); };
     function clearAll() { S.q = ''; const q = B('q'); if (q) q.value = ''; S.alert = ''; S.path = []; S.mx = []; S.open.clear(); S.sub = '';
       if (!['am', 'rlpo', 'zfm'].includes(me.role)) { S.zfm = ''; S.am = ''; } else if (me.role === 'zfm') S.am = '';
-      if (!S.lock) S.cat = ''; fillSelects(); repaint(); }
+      if (!S.lock) S.cat = hasCat('HK') ? 'HK' : ''; fillSelects(); repaint(); }
+    // v5.9e: store drill opens as an overlay (✕ / Esc / click outside to close) · 2-row table headers stay pinned
+    const closeSd = () => { S.store = null; sdEl.innerHTML = ''; };
+    sdEl.addEventListener('click', (e) => { if (e.target === sdEl) closeSd(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && V.alive() && sdEl.innerHTML) closeSd(); });
+    const fixHeads = () => V.el.querySelectorAll('.tw thead').forEach((t) => { if (t.rows.length > 1) { const h = t.rows[0].getBoundingClientRect().height; for (let i = 1; i < t.rows.length; i++) t.rows[i].querySelectorAll('th').forEach((th) => { th.style.top = h + 'px'; }); } });
+    new MutationObserver(() => { cancelAnimationFrame(S.fh); S.fh = requestAnimationFrame(fixHeads); }).observe(V.el, { childList: true, subtree: true });
     function setCat(c) { if (S.lock) return; S.cat = c; S.sub = ''; S.alert = ''; S.mx = []; repaint(); loadBrands(); }
     V.el.addEventListener('click', (e) => {
       const nb = e.target.closest('[data-nobk],[data-nobs],[data-nobf]');
