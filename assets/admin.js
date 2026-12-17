@@ -1549,17 +1549,91 @@
     paint();
   }
 
+
+  /* ================= v5.9r: App adoption — who installed the phone app, who has alerts ON ================= */
+  function AdoptionView(root) {
+    const st = { lvl: 'store', q: '', f: 'all', page: 1, size: defSize() };
+    let rep = null, rows = [];
+    root.innerHTML = `<div class="toolrow"><div><h1 class="pt">App adoption</h1><div class="sub">Who has installed the phone app (opened it from the Home Screen) and who has alerts ON. A login counts as <b>Installed</b> once it opens the installed app.</div></div><span class="lgflt"><button type="button" class="btn ghost sm" data-a="ref">↻ Refresh</button><button type="button" class="btn ghost sm" data-a="xl">⬇ Excel</button></span></div>
+      <div class="kpis k3x" data-r="kpi" style="margin-top:8px"></div>
+      <div class="card" style="margin-top:10px"><div class="toolrow"><div class="seg" data-r="lvl"><button type="button" data-lvl="zfm">ZFM</button><button type="button" data-lvl="am">AM</button><button type="button" data-lvl="store">Store</button></div>
+        <span class="lgflt"><input class="f" type="search" data-r="q" placeholder="Search name / code / store / AM / ZFM" style="width:280px"><span class="seg" data-r="flt"><button type="button" data-f="all">All</button><button type="button" data-f="noinst">Not installed</button><button type="button" data-f="nopush">Alerts OFF</button></span></span></div>
+        <div data-r="tbl" style="margin-top:8px"></div></div>`;
+    const R = (k) => root.querySelector(`[data-r="${k}"]`);
+    const ago = (t) => { if (!t) return '—'; const d = new Date(t); return isNaN(d) ? '—' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true }); };
+    const yn = (on, a, b) => `<span class="tg ${on ? 'ok' : 'red'}">${on ? a : b}</span>`;
+    const frac = (n, t) => `<b>${nf(n)}</b> / ${nf(t)} <span class="tg ${t && n === t ? 'ok' : n ? 'amb' : 'red'}">${pct(n, t)}%</span>`;
+    function build() {
+      const U = rep.users, byEmp = new Map(U.filter((u) => u.r !== 'store').map((u) => [u.e, u]));
+      const nm = (e) => (byEmp.get(e) ? byEmp.get(e).n : e || '—');
+      const lg = new Map(); U.filter((u) => u.r === 'store').forEach((u) => { const a = lg.get(u.s) || []; a.push(u); lg.set(u.s, a); });
+      const stRows = rep.stores.map((x) => { const L = lg.get(x.c) || [];
+        return { k: x.c, name: x.n || x.c, am: x.am, z: x.z, logins: L.length, inst: L.filter((u) => u.i).length, push: L.filter((u) => u.a).length, last: L.reduce((m, u) => (u.l && (!m || u.l > m) ? u.l : m), null), search: `${x.c} ${x.n || ''} ${nm(x.am)} ${nm(x.z)}` }; });
+      const grp = (role, key) => U.filter((u) => u.r === role).map((u) => { const S = stRows.filter((x) => x[key] === u.e);
+        return { k: u.e, name: u.n, own: u, st: S.length, sInst: S.filter((x) => x.inst > 0).length, sPush: S.filter((x) => x.push > 0).length, last: u.l, search: `${u.e} ${u.n} ${S.map((x) => x.k).join(' ')}` }; });
+      return { stRows, amRows: grp('am', 'am'), zfmRows: grp('zfm', 'z'), nm };
+    }
+    function paint() {
+      if (!rep) return;
+      if (!rep.ok) { R('tbl').innerHTML = `<div class="note r">${esc(eText(rep.error))}</div>`; return; }
+      const D = rows, S = D.stRows, A = D.amRows, Z = D.zfmRows;
+      const c = (a, f) => a.filter(f).length;
+      R('kpi').innerHTML = kpiBox('Stores · app installed', `${nf(c(S, (x) => x.inst))} <small>of ${nf(S.length)}</small>`, `${pct(c(S, (x) => x.inst), S.length)}% · at least one login`, 'var(--ok)')
+        + kpiBox('Stores · alerts ON', `${nf(c(S, (x) => x.push))} <small>of ${nf(S.length)}</small>`, `${pct(c(S, (x) => x.push), S.length)}% · at least one phone`, 'var(--ok)')
+        + kpiBox('Stores · no app yet', nf(c(S, (x) => !x.inst)), 'to be chased', 'var(--red)')
+        + kpiBox('AMs · installed / alerts ON', `${nf(c(A, (x) => x.own.i))} / ${nf(c(A, (x) => x.own.a))} <small>of ${nf(A.length)}</small>`, `${pct(c(A, (x) => x.own.i), A.length)}% installed`)
+        + kpiBox('ZFMs · installed / alerts ON', `${nf(c(Z, (x) => x.own.i))} / ${nf(c(Z, (x) => x.own.a))} <small>of ${nf(Z.length)}</small>`, `${pct(c(Z, (x) => x.own.i), Z.length)}% installed`)
+        + kpiBox('Store logins · alerts ON', `${nf(rep.users.filter((u) => u.r === 'store' && u.a).length)} <small>of ${nf(rep.users.filter((u) => u.r === 'store').length)}</small>`, 'SM / ASM / DM logins');
+      root.querySelectorAll('[data-lvl]').forEach((b) => b.classList.toggle('on', b.dataset.lvl === st.lvl));
+      root.querySelectorAll('[data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === st.f));
+      const q = st.q.trim().toLowerCase();
+      let L = st.lvl === 'store' ? S : st.lvl === 'am' ? A : Z;
+      L = L.filter((x) => (!q || x.search.toLowerCase().includes(q)) && (st.f === 'all' || (st.lvl === 'store'
+        ? (st.f === 'noinst' ? !x.inst : !x.push) : (st.f === 'noinst' ? !x.own.i : !x.own.a))));
+      L = L.slice().sort((a, b) => (st.lvl === 'store' ? (a.inst - b.inst) || (a.push - b.push) : ((a.own.i ? 1 : 0) - (b.own.i ? 1 : 0)) || ((a.own.a ? 1 : 0) - (b.own.a ? 1 : 0))) || String(a.k).localeCompare(String(b.k)));
+      st.cur = L;
+      const head = st.lvl === 'store'
+        ? '<th class="l">Store</th><th class="l">AM</th><th class="l">ZFM</th><th>Logins</th><th>App installed</th><th>Alerts ON</th><th class="l">Last seen</th>'
+        : `<th class="l">${st.lvl === 'am' ? 'AM' : 'ZFM'}</th><th>Own app</th><th>Own alerts</th><th>Stores</th><th>Stores · installed</th><th>Stores · alerts ON</th><th class="l">Last seen</th>`;
+      const body = pageSlice(L, st).map((x) => st.lvl === 'store'
+        ? `<tr><td class="l"><b>${esc(x.k)}</b> · ${esc(x.name)}</td><td class="l">${esc(D.nm(x.am))}</td><td class="l">${esc(D.nm(x.z))}</td><td>${x.logins}</td><td>${frac(x.inst, x.logins)}</td><td>${frac(x.push, x.logins)}</td><td class="l">${ago(x.last)}</td></tr>`
+        : `<tr><td class="l"><b>${esc(x.name)}</b> · ${esc(x.k)}</td><td>${yn(x.own.i, 'Installed', 'Not yet')}</td><td>${yn(x.own.a, 'ON', 'OFF')}</td><td>${x.st}</td><td>${frac(x.sInst, x.st)}</td><td>${frac(x.sPush, x.st)}</td><td class="l">${ago(x.last)}</td></tr>`).join('');
+      R('tbl').innerHTML = `<div class="tw"><table><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td class="l" colspan="7" style="color:var(--mut)">No match</td></tr>'}</tbody></table></div>${pagerHtml(L.length, st)}`;
+    }
+    async function load() {
+      R('tbl').innerHTML = SPIN;
+      rep = await rpc('adoption_report', { p_token: me.token });
+      if (rep && rep.ok) rows = build();
+      paint();
+    }
+    root.addEventListener('click', (e) => {
+      const l = e.target.closest('[data-lvl]'); if (l) { st.lvl = l.dataset.lvl; st.page = 1; paint(); return; }
+      const f = e.target.closest('[data-f]'); if (f) { st.f = f.dataset.f; st.page = 1; paint(); return; }
+      const a = e.target.closest('[data-a]');
+      if (a && a.dataset.a === 'ref') { load(); return; }
+      if (a && a.dataset.a === 'xl' && st.cur) {
+        downloadXlsx(st.cur.map((x) => (st.lvl === 'store'
+          ? { Store: x.k, Name: x.name, AM: rows.nm(x.am), ZFM: rows.nm(x.z), Logins: x.logins, 'Logins installed': x.inst, 'Logins alerts ON': x.push, 'Last seen': x.last || '' }
+          : { Code: x.k, Name: x.name, 'Own app installed': x.own.i ? 'Yes' : 'No', 'Own alerts': x.own.a ? 'ON' : 'OFF', Stores: x.st, 'Stores installed': x.sInst, 'Stores alerts ON': x.sPush, 'Last seen': x.last || '' })),
+          `App_adoption_${st.lvl}_${todayIST()}.xlsx`, 'Adoption'); return; }
+      if (pagerEvent(e, st, (st.cur || []).length)) paint();
+    });
+    root.addEventListener('change', (e) => { if (pagerEvent(e, st, (st.cur || []).length)) paint(); });
+    root.addEventListener('input', (e) => { if (e.target.matches('[data-r="q"]')) { st.q = e.target.value; st.page = 1; paint(); const i = R('q'); if (i) { i.focus(); } } });
+    load();
+  }
+
   /* ================= boot: shell + navigation ================= */
   const callDash = (fn, ...a) => (root) => { if (typeof window[fn] === 'function') return window[fn](root, me, ...a); root.innerHTML = `<div class="note r">${fn} is not available (assets/dash.js did not load).</div>`; };
   const PAGES = {
     live: ['Live Dashboard', callDash('LiveDash')], rating: ['Staff rating', callDash('RatingView')], apv: ['Approvals', callDash('ApprovalsView')], nf: ['Not followed', callDash('NotFollowedView')], team: ['Store team', callDash('StoreTeamView')],
     churn: ['Staff churn', callDash('ChurnView')], reports: ['Reports & export', ReportsView], bot: ['Ask the data', BotView],
     stores: ['Store Master', StoreMaster], subs: ['Submissions', SubmissionsView], manpower: ['Manpower Master', ManpowerMaster], rlpo: ['RLPO Master', RlpoMaster], users: ['Users & PIN', UsersView],
-    depts: ['HO Dept Master', DeptView], mail: ['Mail Center', MailView], settings: ['Settings', SettingsView], logs: ['Access & Consent log', LogsView], viewas: ['View as user', ViewAsView],
+    depts: ['HO Dept Master', DeptView], mail: ['Mail Center', MailView], settings: ['Settings', SettingsView], logs: ['Access & Consent log', LogsView], adopt: ['App adoption', AdoptionView], viewas: ['View as user', ViewAsView],
   };
   const NAV = [['live', 'Live Dashboard', 'ld'], ['rating', 'Staff rating ★', 'tm'], ['apv', 'Approvals', 'ap'], ['nf', 'Not followed', 'ap'], ['team', 'Store team', 'tm'], ['churn', 'Staff churn', 'ch'], ['reports', 'Reports & export', 'stm'], ['bot', 'Ask the data 🤖', 'ld']];
   const ADM = [['stores', 'Store Master', 'st'], ['subs', 'Submissions', 'st'], ['manpower', 'Manpower Master', 'mp'], ['rlpo', 'RLPO Master', 'rl'], ['users', 'Users & PIN', 'us'], ['depts', 'HO Dept Master', 'ho'],
-    ['mail', 'Mail Center', 'ml'], ['settings', 'Settings', 'set'], ['logs', 'Access & Consent log', 'lg'], ['viewas', 'View as user', 'user']];
+    ['mail', 'Mail Center', 'ml'], ['settings', 'Settings', 'set'], ['logs', 'Access & Consent log', 'lg'], ['adopt', 'App adoption', 'ap'], ['viewas', 'View as user', 'user']];
 
   function go(id) {
     if (!PAGES[id]) id = 'live';

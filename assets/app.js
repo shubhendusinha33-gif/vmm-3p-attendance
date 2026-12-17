@@ -868,6 +868,13 @@ function appShell(root, o = {}) {
     <nav class="mtabs noprint">${nav.map(tab).join('')}${adm.length ? `<button type="button" class="tb${isAdm(active) ? ' on' : ''}" data-admtab="1">Admin &amp; Masters ▾</button>` : ''}</nav>
     ${adm.length ? `<nav class="msub noprint"${isAdm(active) ? '' : ' hidden'}>${adm.map(tab).join('')}</nav>` : ''}
     <main class="shmain"><div class="bar noprint"><span class="crumb">${esc(who.scope)} › <b data-sh-title>${esc(o.title || '')}</b></span></div><div class="wrap"></div><p class="foot noprint">${credit()}</p></main></div>`;
+  // v5.9r: AM / ZFM / HO / Admin phones can switch alerts on too (stores have their own prompt)
+  if (me.role !== 'store' && typeof Push !== 'undefined' && !Session.isView()) Push.state().then((st) => {
+    if (st === 'on' || st === 'unsupported') return;
+    const h = root.querySelector('.mtop'); if (!h || h.querySelector('[data-pushon]')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mchip mpush'; b.dataset.pushon = '1'; b.title = 'Get alerts from Central Ops on this phone';
+    b.innerHTML = '🔔 <span class="t">Turn on alerts</span>'; h.insertBefore(b, h.querySelector('[data-snip]'));
+  }).catch(() => {});
   const shell = root.querySelector('.shell'), side = shell, main = shell.querySelector('main'), sub = shell.querySelector('.msub'), admBtn = shell.querySelector('[data-admtab]');
   const api = {
     shell, side, main, bar: main.querySelector('.bar'), wrap: main.querySelector('.wrap'),
@@ -1108,10 +1115,20 @@ const Snip = {
     });
   },
 };
+document.addEventListener('click', async (e) => {   // v5.9r: 🔔 Turn on alerts (header chip / Home banner)
+  const pb = e.target.closest('[data-pushon]'); if (!pb) return;
+  e.preventDefault(); const me = Session.get(); if (!me) return;
+  pb.disabled = true; const r = await Push.enable(me); pb.disabled = false;
+  if (r && r.ok) { toast('🔔 Alerts are ON'); document.querySelectorAll('[data-pushon]').forEach((x) => x.remove()); }
+  else if (r && r.error === 'IOS_INSTALL') toast('iPhone: add this app to the Home Screen first, then open it from there', 5000);
+  else if (r && r.error === 'DENIED') toast('Alerts are blocked. Allow notifications for this app in the phone Settings', 5000);
+  else toast((r && r.error) || 'Could not turn on alerts', 4000);
+}, true);
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-snip]'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
   if (b.dataset.snip === 'page') Snip.take(Snip.pageEl(), document.title.split('·')[0].trim() || 'page');
+  else if (b.dataset.snip === 'home') Snip.take(b.closest('[data-ld="home"]'), 'HK_attendance_home');
   else { const c = b.closest('.card'); const h = c && c.querySelector('h2'); Snip.take(c, h ? h.textContent.replace('📷', '').trim() : 'card'); }
 }, true);
 (function () {

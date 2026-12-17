@@ -396,8 +396,9 @@
       const tog = ['admin', 'hodept'].includes(me.role) ? `<div class="htog"><button type="button" data-hm-by="zfm" class="${gb === 'zfm' ? 'on' : ''}">ZFM</button><button type="button" data-hm-by="am" class="${gb === 'am' ? 'on' : ''}">AM</button></div>` : '';
       const cs = cats();
       box.innerHTML = `<div class="hgreet"><small>${gr}</small><b>${esc(first)}</b></div>
+        <button type="button" class="hpush" data-pushon hidden>🔔 Turn on alerts on this phone ›</button>
         ${S.lock ? '' : `<div class="hchips"><button type="button" class="${!S.cat ? 'on' : ''}" data-cat="">All</button>${cs.map((x) => `<button type="button" class="${S.cat === x.id ? 'on' : ''}" data-cat="${esc(x.id)}">${esc(catName(x))}</button>`).join('')}</div>`}
-        <div class="hhero"><span class="hl">${esc(S.cat ? cname(S.cat) : 'All depts')} present · ${live ? 'today · live' : esc(fmtDay(d.date))}</span>
+        <div class="hhero"><div class="hrowt"><span class="hl">${esc(S.cat ? cname(S.cat) : 'All depts')} present · ${live ? 'today · live' : esc(fmtDay(d.date))}</span><span class="hact"><button type="button" class="${live ? 'on' : ''}" data-hd="t">Live</button><button type="button" class="${d.date === addDays(todayIST(), -1) && !S.upto ? 'on' : ''}" data-hd="y">Yesterday</button><button type="button" class="hcam" data-snip="home" title="Share as picture">📷</button></span></div>
           <div class="hn"><b>${tp}</b><i>%</i></div>
           ${df == null ? '' : `<span class="hd ${df >= 0 ? 'up' : 'dn'}">${df >= 0 ? '▲' : '▼'} ${fmt(Math.abs(df))} ${df >= 0 ? 'more' : 'less'} than yesterday</span>`}
           <div class="hbar"><i style="width:${Math.min(tp, 100)}%"></i></div></div>
@@ -405,6 +406,7 @@
         <div class="hsec"><h3>Who owns the gap</h3>${tog}</div>
         ${owners.length ? owners.slice(0, 6).map(rowH).join('') : '<div class="hint" style="padding:14px 4px">No gap right now 🎉</div>'}
         <button type="button" class="hdet" data-hv="det">Open full dashboard ›</button>`;
+      if (typeof Push !== 'undefined') Push.state().then((st) => { const b = box.querySelector('.hpush'); if (b && st !== 'on' && st !== 'unsupported') b.hidden = false; }).catch(() => {});
     }
 
     function paintTrend(stores) {   // v5.9: table, no chart · click a day
@@ -757,10 +759,11 @@
     }
     function setCat(c) { if (S.lock) return; S.cat = c; S.sub = ''; S.alert = ''; S.mx = []; repaint(); loadBrands(); }
     V.el.addEventListener('click', (e) => {
-      const hm = HOMEMODE && e.target.closest('[data-hv],[data-hm-z],[data-hm-am],[data-hm-st],[data-hm-by]');
+      const hm = HOMEMODE && e.target.closest('[data-hd],[data-hv],[data-hm-z],[data-hm-am],[data-hm-st],[data-hm-by]');
       if (hm && S.d) {   // v5.9n: Home ⇄ details
         const dv = hm.dataset;
         if (dv.hmBy) { S.hmBy = dv.hmBy; paintHome(); return; }
+        if (dv.hd) { S.date = dv.hd === 'y' ? addDays(todayIST(), -1) : todayIST(); S.upto = ''; S.store = null; sdEl.innerHTML = ''; load(); return; }
         if (dv.hv === 'nob') { S.vw = 'det'; S.alert = 'nob'; S.path = []; S.nobF = null; paint(); const g = V.q('[data-ld="gap"]'); if (g) g.scrollIntoView({ block: 'start' }); return; }
         if (dv.hv) { S.vw = dv.hv; paint(); window.scrollTo(0, 0); return; }
         if (dv.hmZ) { S.zfm = dv.hmZ; S.am = ''; S.view = 'am'; S.cx = null; fillSelects(); }
