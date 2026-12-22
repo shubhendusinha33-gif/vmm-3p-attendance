@@ -113,7 +113,7 @@
     const V = mount(root);
     const defView = { am: 'store', rlpo: 'store', zfm: 'am' }[me.role] || 'zfm';
     const S = { date: todayIST(), shift: 'B', upto: '', zfm: '', am: '', q: '', cat: '', sub: '', sort: 'hi', alert: '', ndays: 7, weekN: null, wix: null, mx: [],
-      view: 'dept', path: [], d: null, week: null, y: null, store: null, seq: 0, lock: '', lines: [], lv: '', bd: null, rt: null, cx: null, vt: null, vtOpen: new Set(), wk: 'all', wkAll: false, all: false, bud: null, open: new Set() };
+      view: 'dept', path: [], d: null, week: null, y: null, store: null, seq: 0, lock: '', lines: [], lv: '', bd: null, rt: null, cx: null, hid: store.get('vmm3p_hide', {}), vt: null, vtOpen: new Set(), wk: 'all', wkAll: false, all: false, bud: null, open: new Set() };
     // v5.9n: phone-app Home (installed PWA on a phone, or ?home=1). Web browsers keep the full dashboard.
     const mq = (q) => !!(window.matchMedia && matchMedia(q).matches);
     const HOMEMODE = me.role !== 'store' && mq('(max-width:760px)') && (mq('(display-mode: standalone)') || navigator.standalone === true || /[?&]home=1/.test(location.search));
@@ -426,7 +426,7 @@
     const vtTone = (v) => (v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red');
     const vtPct = (p, q) => (q ? `<span class="tg ${vtTone(pct(p, q))}">${pct(p, q)}%</span>` : '—');
     const vtHead = (d) => { const l = dayLbl(d); return `${l[0]}<br><small>${l[1]}</small>`; };
-    const vtMsg = () => (!S.vt || S.vt.loading ? spin : S.vt.err ? '<div class="hint">History is not available. Run backend/sql/038_v5_10_vendor_trend.sql in Supabase, then press Refresh.</div>' : '');
+    const vtMsg = () => (!S.vt || S.vt.loading ? spin : S.vt.err ? '<div class="hint">History could not load (server slow or timed out). Press Refresh.</div>' : '');
     const daySeg = () => `<div class="seg" role="radiogroup" aria-label="Days">${[7, 10, 15].map((k) => `<button type="button" role="radio" aria-checked="${S.ndays === k}" data-nd="${k}" class="${S.ndays === k ? 'on' : ''}">${k} days</button>`).join('')}</div>`;
     const vtKind = (c) => (['HK', 'SEC'].includes(c) ? 'Vendor' : 'Brand');
 
@@ -441,10 +441,16 @@
       sel.innerHTML = `<option value="">${all}</option>` + (S.cat ? opts(S.cat) : cats().map((c) => `<optgroup label="${esc(catName(c))}">${opts(c.id)}</optgroup>`).join(''));
     }
 
+    // show / hide a card · remembered on this device
+    const hideBtn = (id) => `<button type="button" class="btn s sm" data-hide="${id}" aria-expanded="${!S.hid[id]}">${S.hid[id] ? '▸ Show' : '▾ Hide'}</button>`;
     function paintTrend() {
       const box = V.q('[data-ld="trend"]'); if (!box || !S.d) return;
       const head = V.q('[data-ld="trhd"]');
-      if (head) head.innerHTML = `<div><h2>Attendance trend${S.cat ? ' · ' + esc(cname(S.cat)) : ''} · present %</h2><div class="sub">Click a name or any % for stores${vtOk() ? ' · up to ' + esc(fmtDay(S.vt.end)) : ''}</div></div><span class="ftl">${daySeg()}<button type="button" class="btn sm" data-vx="trend">⬇ Trend Excel</button></span>`;
+      const off0 = !!S.hid.trend;
+      box.hidden = off0;
+      if (head && off0) head.innerHTML = `<div><h2>Attendance trend${S.cat ? ' · ' + esc(cname(S.cat)) : ''} · present %</h2></div><span class="ftl">${hideBtn('trend')}</span>`;
+      if (off0) return;
+      if (head) head.innerHTML = `<div><h2>Attendance trend${S.cat ? ' · ' + esc(cname(S.cat)) : ''} · present %</h2><div class="sub">Click a name or any % for stores${vtOk() ? ' · up to ' + esc(fmtDay(S.vt.end)) : ''}</div></div><span class="ftl">${daySeg()}<button type="button" class="btn sm" data-vx="trend">⬇ Trend Excel</button>${hideBtn('trend')}</span>`;
       if (!vtOk()) { box.innerHTML = vtMsg(); return; }
       const n = vtShown(), off = S.vt.days - n, ds = vtDays().slice(off), rows = vtRows();
       const line = (label, a, c, k, cls) => {
@@ -483,11 +489,13 @@
     function paintWeak() {
       const box = V.q('[data-ld="weak"]'); if (!box || !S.d) return;
       const title = `Weakest stores · last ${S.ndays} days${S.cat ? ' · ' + esc(cname(S.cat)) : ''}`;
-      if (!vtOk()) { box.innerHTML = `<h2>${title}</h2>${vtMsg()}`; return; }
+      const hd = (inner) => `<div class="hd"><div><h2>${title}</h2>${inner}</div><span class="ftl">${hideBtn('weak')}</span></div>`;
+      if (S.hid.weak) { box.innerHTML = hd(''); return; }
+      if (!vtOk()) { box.innerHTML = hd(vtMsg()); return; }
       const all = weakList(), no = all.filter((x) => x.no), low = all.filter((x) => !x.no), L = S.wk === 'no' ? no : S.wk === 'low' ? low : all;
       const shown = L.slice(0, S.wkAll ? CAP : 15), d5 = vtDays().slice(-5), off = S.vt.days - d5.length, sm = stMap();
       box.innerHTML = `<div class="hd"><div><h2>${title}</h2><div class="sub">No punch = staff required but nobody punched IN · Low = below ${S.d.low_pct || 70}% · worst first</div></div>
-        <span class="ftl"><div class="seg">${[['all', 'All weak', all], ['no', 'No punch', no], ['low', 'Low punch', low]].map(([v, l, a]) => `<button type="button" data-wk="${v}" class="${S.wk === v ? 'on' : ''}">${l} <b>${fmt(a.length)}</b></button>`).join('')}</div><button type="button" class="btn sm" data-vx="weak">⬇ Excel</button></span></div>
+        <span class="ftl"><div class="seg">${[['all', 'All weak', all], ['no', 'No punch', no], ['low', 'Low punch', low]].map(([v, l, a]) => `<button type="button" data-wk="${v}" class="${S.wk === v ? 'on' : ''}">${l} <b>${fmt(a.length)}</b></button>`).join('')}</div><button type="button" class="btn sm" data-vx="weak">⬇ Excel</button>${hideBtn('weak')}</span></div>
         <div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">ZFM</th><th class="l">AM</th><th class="l">Store</th><th class="l">${S.cat ? vtKind(S.cat) : 'Dept · vendor'}</th><th>Req*</th><th>No-punch days</th><th>Low days</th><th>No punch in a row</th>${d5.map((d) => `<th>${vtHead(d)}</th>`).join('')}</tr></thead><tbody>
         ${shown.map((x) => { const s = sm.get(x.s) || {}, c = stCols(s); return `<tr data-wks="${esc(x.s)}" style="cursor:pointer"><td class="l">${esc(c.ZFM)}</td><td class="l">${esc(c.AM)}</td><td class="l"><b>${esc(x.s)}</b> · ${esc(s.name || '')}</td><td class="l">${S.cat ? '' : esc(cname(x.c)) + ' · '}${esc(sl(x.lbl))}</td><td>${x.r[S.vt.days - 1]}</td><td><b style="color:var(--red)">${x.no}</b></td><td>${x.low}</td><td><b>${x.run ? x.run + ' day' + pl(x.run) : '–'}</b></td>${d5.map((_, j) => `<td>${cnt(x.p[off + j], x.r[off + j])}</td>`).join('')}</tr>`; }).join('') || '<tr><td class="l" colspan="13" style="color:var(--mut)">No weak store in this view 👍</td></tr>'}</tbody></table></div>
         ${L.length > shown.length ? `<div class="sub">Showing ${shown.length} of ${fmt(L.length)}${S.wkAll ? ' · Excel has all' : ` · <button type="button" class="btn s sm" data-wkall="1">Show more</button>`}</div>` : ''}`;
@@ -550,7 +558,8 @@
         ds.forEach((d, j) => { row[`${fmtDay(d)} present`] = x.p[off + j]; }); return row; }), `3PA_Weakest_stores_${S.vt.end}_${n}d.xlsx`, 'Weakest');
     }
     function vtClick(e) {
-      const t = e.target.closest('[data-vtg],[data-vp],[data-wk],[data-wkall],[data-wks],[data-vx]'); if (!t || !S.d) return false;
+      const t = e.target.closest('[data-hide],[data-vtg],[data-vp],[data-wk],[data-wkall],[data-wks],[data-vx]'); if (!t || !S.d) return false;
+      if (t.dataset.hide) { const id = t.dataset.hide; S.hid[id] = !S.hid[id]; store.set('vmm3p_hide', S.hid); paintTrend(); paintWeak(); return true; }
       const D = t.dataset;
       if (D.vtg) { if (S.vtOpen.has(D.vtg)) S.vtOpen.delete(D.vtg); else S.vtOpen.add(D.vtg); paintTrend(); return true; }
       if (D.vp) { popup(D.vp, D.k || '', D.i != null ? Number(D.i) : S.vt.days - 1); return true; }

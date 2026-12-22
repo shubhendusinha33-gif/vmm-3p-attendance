@@ -2,7 +2,7 @@
 -- Read only. One new function; no table or existing function is changed.
 -- r = required (store split, less comp-off) · p = present (Security past days: hours rule) · i = staff who punched IN
 create or replace function public.dash_vtrend(p_token uuid, p_end date, p_shift text default 'B', p_days int default 7)
-returns json language plpgsql security definer set search_path = public set statement_timeout = '8s' as $$
+returns json language plpgsql security definer set search_path = public set statement_timeout = '8s' set work_mem = '32MB' as $$
 declare s sessions; v_today date := _ist_today(); v_n int := least(greatest(coalesce(p_days, 7), 1), 31); v_from date;
 begin
   s := _sess(p_token);

@@ -57,8 +57,8 @@
 </head>
 <body>
 <div id="root"></div>
-<script src="assets/app.js?v=5.10"></script>
-<script src="assets/store-app.js?v=5.10"></script>
+<script src="assets/app.js?v=5.10a"></script>
+<script src="assets/store-app.js?v=5.10a"></script>
 <script>
 let me = null, sh = null, tab = 'td', date = todayIST(), shift = 'B', cats = {}, day = null, hk = null, crs = [], editTypes = ['compoff', 'staff'];
 let assoc = null, rqFilter = 'all', tdView = 'day', mtdMonth = todayIST().slice(0, 7), mtd = null, mtdPct = null, pnCat = null, lastRef = '', lastTouch = Date.now();
@@ -898,5 +898,5 @@ function ratingGate(rp) {
   setInterval(() => { if (!document.hidden && Date.now() - lastTouch < 25 * 60000 && tab === 'td' && tdView === 'day' && date === todayIST() && !document.querySelector('.ov')) loadDay(); }, 120000);
 })();
 </script>
-<script src="assets/pwa.js?v=5.10"></script></body>
+<script src="assets/pwa.js?v=5.10a"></script></body>
 </html>
