@@ -113,7 +113,7 @@
     const V = mount(root);
     const defView = { am: 'store', rlpo: 'store', zfm: 'am' }[me.role] || 'zfm';
     const S = { date: todayIST(), shift: 'B', upto: '', zfm: '', am: '', q: '', cat: '', sub: '', sort: 'hi', alert: '', ndays: 7, weekN: null, wix: null, mx: [],
-      view: 'dept', path: [], d: null, week: null, y: null, store: null, seq: 0, lock: '', lines: [], lv: '', bd: null, rt: null, cx: null, all: false, bud: null, open: new Set() };
+      view: 'dept', path: [], d: null, week: null, y: null, store: null, seq: 0, lock: '', lines: [], lv: '', bd: null, rt: null, cx: null, vt: null, vtOpen: new Set(), wk: 'all', wkAll: false, all: false, bud: null, open: new Set() };
     // v5.9n: phone-app Home (installed PWA on a phone, or ?home=1). Web browsers keep the full dashboard.
     const mq = (q) => !!(window.matchMedia && matchMedia(q).matches);
     const HOMEMODE = me.role !== 'store' && mq('(max-width:760px)') && (mq('(display-mode: standalone)') || navigator.standalone === true || /[?&]home=1/.test(location.search));
@@ -128,7 +128,7 @@
 
     V.bar.innerHTML = `<input class="f" type="date" data-f="date" max="${todayIST()}" value="${S.date}" aria-label="Date">
       <select data-f="zfm" hidden aria-label="ZFM"></select><select data-f="am" hidden aria-label="AM"></select>
-      <input class="f" data-f="q" placeholder="Store code" maxlength="4" style="width:100px;text-transform:uppercase" aria-label="Store code">
+      <select data-f="ven" aria-label="Vendor or brand"></select><input class="f" data-f="q" list="ld-stores" placeholder="Store code or name" autocomplete="off" style="width:210px" aria-label="Store code or name"><datalist id="ld-stores"></datalist>
       <span class="lvz" data-f="lvz"></span><button type="button" class="btn s sm" data-f="clr" title="Clear all filters">✕ Clear</button><button type="button" class="btn s sm" data-f="ref">↻ Refresh</button><button type="button" class="btn sm" data-f="xls">⬇ Excel</button>`;
     V.el.insertAdjacentHTML('beforeend', `<div class="dv" data-ld="main">${spin}</div><div data-ld="sd"></div>`);
     const mainEl = V.q('[data-ld="main"]'), sdEl = V.q('[data-ld="sd"]');
@@ -151,7 +151,7 @@
     function bdRowsOf(set) { const out = []; if (!bdReady()) return out; set.forEach((s) => { const a = S.bd.ix.get(s); if (a) for (const x of a) out.push(x); }); return out; }
     function scopeStores() {
       const q = S.q.trim().toUpperCase();
-      let s = S.d.stores.filter((x) => (!S.zfm || x.zfm === S.zfm) && (!S.am || x.am === S.am) && (!q || x.code.startsWith(q)));
+      let s = S.d.stores.filter((x) => (!S.zfm || x.zfm === S.zfm) && (!S.am || x.am === S.am) && (!q || x.code.startsWith(q) || String(x.name || '').toUpperCase().includes(q)));
       S.path.forEach((p) => { s = s.filter((x) => (x[p.key] || '—') === p.val); });
       return s;
     }
@@ -233,7 +233,7 @@
       if (S.d) mainEl.classList.add('busy'); else mainEl.innerHTML = spin;
       const date = S.date, shift = S.shift, upto = S.upto, nd = S.ndays;
       const ovP = what.ov || !S.d ? cached(`ov|${date}|${shift}|${upto}`, date, () => rpc('dash_overview', { p_token: me.token, p_date: date, p_shift: shift, p_upto: upto || null })) : Promise.resolve(S.d);
-      const dyP = what.days || !S.weekN ? cached(`dy|${date}|${shift}|${nd}`, date, () => rpc('dash_days', { p_token: me.token, p_end: date, p_shift: shift, p_days: nd })
+      const dyP = what.days || !S.weekN ? cached(`dy|${date}|${shift}|${nd}`, date, () => rpc('dash_days', { p_token: me.token, p_end: date, p_shift: shift, p_days: 7 })
         .then((x) => (x && x.ok ? x : rpc('dash_week', { p_token: me.token, p_end: date, p_shift: shift })))) : Promise.resolve(null);
       const [r, w] = await Promise.all([ovP, dyP]);
       if (seq !== S.seq || !V.alive()) return;
@@ -254,7 +254,7 @@
       if (me.role !== 'store') cached(`bud|${date}`, date, () => rpc('dash_bud', { p_token: me.token, p_date: date })).then((b) => {   // v5.9: BUD column
         if (seq !== S.seq || !V.alive() || !b || !b.ok) return; const m = new Map(); b.rows.forEach(([st, c, n]) => m.set(st + '|' + c, n)); S.bud = m; paintMatrix(cx().stores); paintKpis(); });
       if (S.store) storeDetail(S.store, false);
-      loadBrands(); loadRt(); loadIo(seq);
+      loadBrands(); loadTrend(); loadRt(); loadIo(seq);
       // "vs yesterday": light totals only (dash_ytot); same checkpoint, or now when live today
       const yUpto = S.upto || (r.date === r.today ? r.now : null), yd = addDays(r.date, -1);
       cached(`y|${yd}|${shift}|${yUpto || ''}`, r.date, () => rpc('dash_ytot', { p_token: me.token, p_date: yd, p_shift: shift, p_upto: yUpto })
@@ -291,6 +291,7 @@
       if (!ams.some(([k]) => k === S.am)) S.am = '';
       B('am').innerHTML = opt(ams, 'AM: All', S.am); B('am').hidden = ams.length < 2 || me.role === 'am' || me.role === 'rlpo';
       B('date').value = S.date;
+      V.bar.querySelector('#ld-stores').innerHTML = st.map((s) => `<option value="${esc(s.code)}">${esc(s.name || '')}</option>`).join('');
       const live = S.d.date === S.d.today && !S.upto, cpl = (CP.find((c) => c[0] === S.upto) || CP[0])[1];
       B('lvz').innerHTML = `<span class="dot ${live ? '' : 'off'}"></span>${live ? `Live · ${esc(S.d.now)}` : S.d.date === S.d.today ? `As of ${cpl}` : `${S.upto ? 'As of ' + cpl : 'End of day'} · ${esc(fmtDay(S.d.date))}`}`;
     }
@@ -313,29 +314,20 @@
       const d = S.d, cs = cats(), today = isToday();
       const tsel = `<div class="seg" title="Dashboard as of a fixed time">${CP.map(([v, l]) => { const pend = today && v && v > d.now;
         return `<button type="button" data-cp="${v}" class="${S.upto === v ? 'on' : ''}"${pend ? ' disabled title="Not reached yet"' : ''}>${l}</button>`; }).join('')}</div>`;
-      const keys = subKeys(), top = keys.slice(0, 7), rest = keys.slice(7);
-      const subRow = !S.cat ? '' : `<div class="toolrow" style="background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px"><div class="pills">
-        <span class="sub" style="margin:0 4px 0 0;font-weight:700">${esc(cname(S.cat)).toUpperCase()} ${subKind().toUpperCase()}</span>
-        ${S.bd && S.bd.loading ? '<span class="hint">loading…</span>' : S.bd && S.bd.err ? '<span class="hint">not available</span>' : `<button type="button" class="pill ${!S.sub ? 'on' : ''}" data-sub="">All ${subKind().toLowerCase()}s</button>${top.map((x) => `<button type="button" class="pill ${S.sub === x.k ? 'on' : ''}" data-sub="${esc(x.k)}" title="${esc(x.name)}">${esc(sl(x.name))}</button>`).join('')}
-        ${rest.length ? `<select data-subsel aria-label="More"><option value="">+ ${rest.length} more ▾</option>${rest.map((x) => `<option value="${esc(x.k)}"${S.sub === x.k ? ' selected' : ''}>${esc(sl(x.name))}</option>`).join('')}</select>` : ''}`}</div>
-        <span class="hint">Pick a ${subKind().toLowerCase()} → KPIs, dept summary and gaps show only that ${subKind().toLowerCase()}</span></div>`;
       mainEl.innerHTML = `
       <div class="toolrow"><div class="pills">${S.lock ? `<span class="pill on">${esc(cname(S.lock))}</span>`
         : `<button type="button" class="pill ${!S.cat ? 'on' : ''}" data-cat="">All depts</button>${cs.map((c) => `<button type="button" class="pill ${S.cat === c.id ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(catName(c))}</button>`).join('')}`}</div>
         <div class="pills"><div class="seg">${SHIFTS.map(([v, l]) => `<button type="button" data-sh="${v}" class="${S.shift === v ? 'on' : ''}">${l}</button>`).join('')}</div>${tsel}</div></div>
-      ${subRow}
       <div class="kpis" data-ld="kpis"></div>
       <div class="card" data-ld="mx"></div>
-      <div class="cols">
-        <div class="card"><div class="hd"><div><h2>Last ${S.ndays} days · present %</h2><div class="sub">End of day${S.cat ? ' · ' + esc(cname(S.cat)) : ''}. ${today ? 'Today is live. ' : ''}Click a day to open it.</div></div>
-          <div class="seg" role="radiogroup" aria-label="Days">${[7, 10, 15].map((k) => `<button type="button" role="radio" aria-checked="${S.ndays === k}" data-nd="${k}" class="${S.ndays === k ? 'on' : ''}">${k} days</button>`).join('')}</div></div><div data-ld="trend"></div></div>
-        <div class="card"><h2>Dept-wise · required vs present</h2><div class="sub">${S.lock ? '' : 'Click a dept to filter.'}</div><div data-ld="lad"></div></div>
-      </div>
+      <div class="card" data-ld="weak"></div>
+      <div class="card"><div class="hd" data-ld="trhd"></div><div data-ld="trend"></div></div>
+      <div class="card"><h2>Punched IN / OUT</h2><div data-ld="lad"></div></div>
       <div class="card" data-ld="gap"></div>`;
       if (HOMEMODE) { mainEl.classList.toggle('hv', S.vw === 'home'); document.documentElement.classList.toggle('mhome', S.vw === 'home'); mainEl.insertAdjacentHTML('afterbegin', S.vw === 'home' ? '<div data-ld="home"></div>' : '<button type="button" class="mback" data-hv="home">‹ Home</button>'); }
       const c = cx();
       if (!S.painted) { S.painted = true; setTimeout(() => mainEl.classList.add('noanim'), 600); }   // bars grow once, not on every click
-      paintKpis(); paintStrip(); paintTrend(c.stores); paintLadder(c.raw); paintMatrix(c.stores); paintGap(c.stores, c.rows);
+      paintKpis(); paintStrip(); fillVendor(); paintTrend(); paintWeak(); paintLadder(); paintMatrix(c.stores); paintGap(c.stores, c.rows);
     }
     function paintStrip() {
       const box = V.q('[data-ld="strip"]'); if (!box || !S.d) return;
@@ -409,19 +401,166 @@
       if (typeof Push !== 'undefined') Push.state().then((st) => { const b = box.querySelector('.hpush'); if (b && st !== 'on' && st !== 'unsupported') b.hidden = false; }).catch(() => {});
     }
 
-    function paintTrend(stores) {   // v5.9: table, no chart · click a day
-      const n = S.nGot || 7, end = S.weekEnd || S.date, ds = Array.from({ length: n }, (_, i) => addDays(end, i - (n - 1)));
-      const set = new Set(stores.map((s) => s.code));
-      const line = (cid) => { const w = { r: Array(n).fill(0), p: Array(n).fill(0) };
-        (S.weekN || []).forEach((x) => { if (!set.has(x.s) || (cid ? x.c !== cid : !catOk(x.c))) return; (x.r || []).forEach((q, i) => { w.r[i] += q || 0; w.p[i] += Math.min((x.p || [])[i] || 0, q || 0); }); });
-        return w.r.map((q, i) => (q ? pct(w.p[i], q) : null)); };
-      const cs = cats().filter((c) => catOk(c.id) && (!S.lock || c.id === S.lock));
-      const cell = (v) => `<td>${v == null ? '—' : `<span class="tg ${v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red'}">${v}%</span>`}</td>`;
-      V.q('[data-ld="trend"]').innerHTML = `<div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">Dept</th>${ds.map((x) => { const dd = dayLbl(x);
-          return `<th data-day="${x}" style="cursor:pointer${isWeekend(x) ? ';color:var(--mut)' : ''}${x === end ? ';background:var(--acc-l)' : ''}" title="${esc(fmtDate(x))}">${dd[0]}<br><small>${dd[1]}</small></th>`; }).join('')}</tr></thead><tbody>
-        ${cs.map((c) => `<tr><td class="l">${esc(catName(c))}</td>${line(c.id).map(cell).join('')}</tr>`).join('')}
-        ${cs.length > 1 ? `<tr class="tt"><td class="l">Total</td>${line('').map(cell).join('')}</tr>` : ''}</tbody></table></div>`;
+    /* ---------- v5.10: vendor / brand history · one call (dash_vtrend) feeds trend, popup, weakest stores, vendor list ---------- */
+    const vtEnd = () => (S.date >= todayIST() ? addDays(todayIST(), -1) : S.date);
+    function loadTrend() {
+      if (!S.d) return;
+      const end = vtEnd(), days = S.ndays + 4, key = `vt|${end}|${S.shift}|${days}`;   // +4 so the 5-day popup window is full for every date shown
+      if (S.vt && S.vt.key === key) return;
+      S.vt = { key, loading: true };
+      cached(key, end, () => rpc('dash_vtrend', { p_token: me.token, p_end: end, p_shift: S.shift, p_days: days })).then((r) => {
+        if (!V.alive() || !S.vt || S.vt.key !== key) return;
+        S.vt = !r || !r.ok ? { key, err: true } : { key, end, days, rows: (r.rows || []).map(([s, c, lbl, q, p, i]) => ({ s, c, k: bkey(lbl), lbl, r: q, p, i })) };
+        fillVendor(); paintTrend(); paintWeak();
+      });
     }
+    const vtOk = () => !!(S.vt && S.vt.rows);
+    const vtDays = () => Array.from({ length: S.vt.days }, (_, i) => addDays(S.vt.end, i - (S.vt.days - 1)));
+    const vtRows = () => S.vt.rows.filter((x) => cx().set.has(x.s) && catOk(x.c) && (!S.sub || x.k === S.sub));
+    const vtShown = () => Math.min(S.ndays, S.vt.days);
+    function vtAgg(rows) {
+      const o = { r: Array(S.vt.days).fill(0), p: Array(S.vt.days).fill(0) };
+      rows.forEach((x) => x.r.forEach((q, i) => { o.r[i] += q; o.p[i] += Math.min(x.p[i], q); }));
+      return o;
+    }
+    const vtTone = (v) => (v >= 90 ? 'ok' : v >= 70 ? 'amb' : 'red');
+    const vtPct = (p, q) => (q ? `<span class="tg ${vtTone(pct(p, q))}">${pct(p, q)}%</span>` : '—');
+    const vtHead = (d) => { const l = dayLbl(d); return `${l[0]}<br><small>${l[1]}</small>`; };
+    const vtMsg = () => (!S.vt || S.vt.loading ? spin : S.vt.err ? '<div class="hint">History is not available. Run backend/sql/038_v5_10_vendor_trend.sql in Supabase, then press Refresh.</div>' : '');
+    const daySeg = () => `<div class="seg" role="radiogroup" aria-label="Days">${[7, 10, 15].map((k) => `<button type="button" role="radio" aria-checked="${S.ndays === k}" data-nd="${k}" class="${S.ndays === k ? 'on' : ''}">${k} days</button>`).join('')}</div>`;
+    const vtKind = (c) => (['HK', 'SEC'].includes(c) ? 'Vendor' : 'Brand');
+
+    function fillVendor() {
+      const sel = B('ven'); if (!sel || !S.d) return;
+      const set = cx().set, m = new Map();
+      const add = (c, k, lbl) => { if (!m.has(c)) m.set(c, new Map()); m.get(c).set(k, lbl); };
+      if (vtOk()) S.vt.rows.forEach((x) => { if (set.has(x.s)) add(x.c, x.k, x.lbl); });
+      if (bdReady()) bdRowsOf(set).forEach((x) => add(x.c, x.k, S.bd.lab[x.k]));
+      const opts = (c) => [...(m.get(c) || [])].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([k, l]) => `<option value="${esc(c + '|' + k)}"${S.cat === c && S.sub === k ? ' selected' : ''}>${esc(sl(l))}</option>`).join('');
+      const all = S.cat ? `${vtKind(S.cat)}: All` : 'Vendor / Brand: All';
+      sel.innerHTML = `<option value="">${all}</option>` + (S.cat ? opts(S.cat) : cats().map((c) => `<optgroup label="${esc(catName(c))}">${opts(c.id)}</optgroup>`).join(''));
+    }
+
+    function paintTrend() {
+      const box = V.q('[data-ld="trend"]'); if (!box || !S.d) return;
+      const head = V.q('[data-ld="trhd"]');
+      if (head) head.innerHTML = `<div><h2>Attendance trend${S.cat ? ' · ' + esc(cname(S.cat)) : ''} · present %</h2><div class="sub">Click a name or any % for stores${vtOk() ? ' · up to ' + esc(fmtDay(S.vt.end)) : ''}</div></div><span class="ftl">${daySeg()}<button type="button" class="btn sm" data-vx="trend">⬇ Trend Excel</button></span>`;
+      if (!vtOk()) { box.innerHTML = vtMsg(); return; }
+      const n = vtShown(), off = S.vt.days - n, ds = vtDays().slice(off), rows = vtRows();
+      const line = (label, a, c, k, cls) => {
+        let q = 0, p = 0, days = 0; for (let i = off; i < S.vt.days; i++) { q += a.r[i]; p += a.p[i]; if (a.r[i]) days++; }
+        const at = c == null ? '' : ` data-vp="${esc(c)}" data-k="${esc(k)}"`, cur = at ? ' style="cursor:pointer"' : '';
+        return `<tr class="${cls}"><td class="l">${label}</td><td>${fmt(a.r[S.vt.days - 1])}</td>${ds.map((_, j) => `<td${at} data-i="${off + j}"${cur}>${vtPct(a.p[off + j], a.r[off + j])}</td>`).join('')}<td><b>${q ? pct(p, q) + '%' : '—'}</b></td><td style="color:var(--red);font-weight:700">${q > p ? '-' + fmt(Math.round((q - p) / days)) : '0'}</td></tr>`;
+      };
+      const cs = cats().filter((c) => catOk(c.id) && rows.some((x) => x.c === c.id));
+      const body = cs.map((c) => {
+        const mine = rows.filter((x) => x.c === c.id), open = cs.length === 1 || S.vtOpen.has(c.id);
+        const g = new Map(); mine.forEach((x) => { let o = g.get(x.k); if (!o) g.set(x.k, (o = { k: x.k, lbl: x.lbl, rows: [] })); o.rows.push(x); });
+        const kids = !open ? '' : [...g.values()].map((o) => ({ ...o, a: vtAgg(o.rows) })).sort((a, b) => b.a.r[S.vt.days - 1] - a.a.r[S.vt.days - 1] || a.lbl.localeCompare(b.lbl))
+          .map((o) => line(`<span style="padding-left:18px"><span class="lk" data-vp="${esc(c.id)}" data-k="${esc(o.k)}" style="cursor:pointer" title="${esc(o.lbl)}">${esc(sl(o.lbl))}</span></span>`, o.a, c.id, o.k, '')).join('');
+        return line(`<b data-vtg="${esc(c.id)}" style="cursor:pointer;color:var(--acc);display:inline-block;width:14px">${open ? '▾' : '▸'}</b><span class="lk" data-vp="${esc(c.id)}" data-k="" style="cursor:pointer"><b>${esc(catName(c))}</b></span>`, vtAgg(mine), c.id, '', '') + kids;
+      }).join('');
+      box.innerHTML = `<div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">Dept / ${S.cat ? vtKind(S.cat) : 'Vendor'}</th><th>Req*</th>${ds.map((d) => `<th${isWeekend(d) ? ' style="color:var(--mut)"' : ''} title="${esc(fmtDate(d))}">${vtHead(d)}</th>`).join('')}<th>Avg</th><th>Avg gap</th></tr></thead><tbody>
+        ${body}${cs.length > 1 ? line('Total', vtAgg(rows), null, '', 'tt') : ''}${body ? '' : '<tr><td class="l" colspan="30" style="color:var(--mut)">No data in this view</td></tr>'}</tbody></table></div>`;
+    }
+
+    // weakest = store × vendor/brand with days where nobody punched IN, or below the "low" % (Settings)
+    function weakList() {
+      const n = vtShown(), off = S.vt.days - n, lim = Number(S.d.low_pct) || 70;
+      return vtRows().map((x) => {
+        let no = 0, low = 0, run = 0;
+        for (let i = off; i < S.vt.days; i++) {
+          if (!x.r[i]) continue;
+          if (!x.i[i] && !x.p[i]) { no++; run++; continue; }
+          run = 0; if (pct(Math.min(x.p[i], x.r[i]), x.r[i]) < lim) low++;
+        }
+        return { ...x, no, low, run };
+      }).filter((x) => x.no || x.low).sort((a, b) => b.no - a.no || b.low - a.low || b.run - a.run || a.s.localeCompare(b.s));
+    }
+    const stMap = () => new Map(S.d.stores.map((s) => [s.code, s]));
+    const stCols = (s) => ({ ZFM: s.zfm_name || s.zfm || '—', AM: s.am_name || s.am || '—' });
+    const cnt = (p, q) => (q ? `<span class="tg ${vtTone(pct(Math.min(p, q), q))}" title="${p} of ${q}">${p}</span>` : '—');
+    function paintWeak() {
+      const box = V.q('[data-ld="weak"]'); if (!box || !S.d) return;
+      const title = `Weakest stores · last ${S.ndays} days${S.cat ? ' · ' + esc(cname(S.cat)) : ''}`;
+      if (!vtOk()) { box.innerHTML = `<h2>${title}</h2>${vtMsg()}`; return; }
+      const all = weakList(), no = all.filter((x) => x.no), low = all.filter((x) => !x.no), L = S.wk === 'no' ? no : S.wk === 'low' ? low : all;
+      const shown = L.slice(0, S.wkAll ? CAP : 15), d5 = vtDays().slice(-5), off = S.vt.days - d5.length, sm = stMap();
+      box.innerHTML = `<div class="hd"><div><h2>${title}</h2><div class="sub">No punch = staff required but nobody punched IN · Low = below ${S.d.low_pct || 70}% · worst first</div></div>
+        <span class="ftl"><div class="seg">${[['all', 'All weak', all], ['no', 'No punch', no], ['low', 'Low punch', low]].map(([v, l, a]) => `<button type="button" data-wk="${v}" class="${S.wk === v ? 'on' : ''}">${l} <b>${fmt(a.length)}</b></button>`).join('')}</div><button type="button" class="btn sm" data-vx="weak">⬇ Excel</button></span></div>
+        <div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">ZFM</th><th class="l">AM</th><th class="l">Store</th><th class="l">${S.cat ? vtKind(S.cat) : 'Dept · vendor'}</th><th>Req*</th><th>No-punch days</th><th>Low days</th><th>No punch in a row</th>${d5.map((d) => `<th>${vtHead(d)}</th>`).join('')}</tr></thead><tbody>
+        ${shown.map((x) => { const s = sm.get(x.s) || {}, c = stCols(s); return `<tr data-wks="${esc(x.s)}" style="cursor:pointer"><td class="l">${esc(c.ZFM)}</td><td class="l">${esc(c.AM)}</td><td class="l"><b>${esc(x.s)}</b> · ${esc(s.name || '')}</td><td class="l">${S.cat ? '' : esc(cname(x.c)) + ' · '}${esc(sl(x.lbl))}</td><td>${x.r[S.vt.days - 1]}</td><td><b style="color:var(--red)">${x.no}</b></td><td>${x.low}</td><td><b>${x.run ? x.run + ' day' + pl(x.run) : '–'}</b></td>${d5.map((_, j) => `<td>${cnt(x.p[off + j], x.r[off + j])}</td>`).join('')}</tr>`; }).join('') || '<tr><td class="l" colspan="13" style="color:var(--mut)">No weak store in this view 👍</td></tr>'}</tbody></table></div>
+        ${L.length > shown.length ? `<div class="sub">Showing ${shown.length} of ${fmt(L.length)}${S.wkAll ? ' · Excel has all' : ` · <button type="button" class="btn s sm" data-wkall="1">Show more</button>`}</div>` : ''}`;
+    }
+
+    // popup: one dept or vendor · date strip + stores for the 5 days ending on the picked date
+    function popStores(cat, k, d) {
+      const from = Math.max(0, d - 4), g = new Map();
+      S.vt.rows.filter((x) => x.c === cat && (!k || x.k === k) && cx().set.has(x.s)).forEach((x) => { let a = g.get(x.s); if (!a) g.set(x.s, (a = [])); a.push(x); });
+      return { from, list: [...g.entries()].map(([s, a]) => { const o = { s, ...vtAgg(a) }; let q = 0, p = 0; for (let i = from; i <= d; i++) { q += o.r[i]; p += o.p[i]; } o.q5 = q; o.v = q ? p / q : 1; return o; })
+        .filter((o) => o.q5).sort((a, b) => a.v - b.v || b.q5 - a.q5 || a.s.localeCompare(b.s)) };
+    }
+    function popup(cat, k, d) {
+      if (!vtOk()) return;
+      const md = modal('<div data-pop></div>'); md.style.maxWidth = '960px'; md.style.width = 'max-content';
+      let day = d, all = false;
+      const paintPop = () => {
+        const ds = vtDays(), rows = S.vt.rows.filter((x) => x.c === cat && (!k || x.k === k) && cx().set.has(x.s)), a = vtAgg(rows), n = vtShown(), off = S.vt.days - n;
+        const name = k ? (rows[0] ? rows[0].lbl : k) : cname(cat), sm = stMap(), { from, list } = popStores(cat, k, day), win = ds.slice(from, day + 1);
+        const shown = list.slice(0, all ? list.length : CAP);
+        md.querySelector('[data-pop]').innerHTML = `<div class="hd"><div><h3 style="margin:0">${esc(name)} · ${esc(fmtDay(ds[day]))}</h3><div class="sub">Required ${fmt(a.r[day])} · Present ${fmt(a.p[day])} · Gap <b style="color:var(--red)">${a.r[day] > a.p[day] ? '-' + fmt(a.r[day] - a.p[day]) : '0'}</b> · ${vtPct(a.p[day], a.r[day])}</div></div>
+          <span class="ftl"><button type="button" class="btn sm" data-px="xls">⬇ Excel</button><button type="button" class="btn s sm" data-close>✕ Close</button></span></div>
+          <div class="sub" style="font-weight:700">Last ${n} days · tap a date to switch</div>
+          <div class="tw"><table class="wk7" style="min-width:0;width:auto"><thead><tr>${ds.slice(off).map((x, j) => `<th data-pd="${off + j}" style="cursor:pointer${off + j === day ? ';background:var(--acc-l)' : ''}">${vtHead(x)}</th>`).join('')}</tr></thead><tbody><tr>${ds.slice(off).map((_, j) => `<td data-pd="${off + j}" style="cursor:pointer">${vtPct(a.p[off + j], a.r[off + j])}</td>`).join('')}</tr></tbody></table></div>
+          <div class="sub" style="font-weight:700">Stores · staff present, last ${win.length} day${pl(win.length)} · weakest first</div>
+          <div class="tw" style="max-height:48vh;overflow:auto"><table class="wk7" style="min-width:0;width:auto"><thead><tr><th class="l">ZFM</th><th class="l">AM</th><th class="l">Store</th><th>Req*</th>${win.map((x) => `<th>${vtHead(x)}</th>`).join('')}<th>Gap</th></tr></thead><tbody>
+          ${shown.map((o) => { const s = sm.get(o.s) || {}, c = stCols(s), gp = o.r[day] - o.p[day]; return `<tr data-ps="${esc(o.s)}" style="cursor:pointer"><td class="l">${esc(c.ZFM)}</td><td class="l">${esc(c.AM)}</td><td class="l"><b>${esc(o.s)}</b> · ${esc(s.name || '')}</td><td>${o.r[day]}</td>${win.map((_, j) => `<td>${cnt(o.p[from + j], o.r[from + j])}</td>`).join('')}<td style="font-weight:700;color:${gp > 0 ? 'var(--red)' : 'var(--mut)'}">${gp > 0 ? '-' + gp : '0'}</td></tr>`; }).join('')}</tbody></table></div>
+          ${list.length > shown.length ? `<div class="sub">Showing ${shown.length} of ${fmt(list.length)} · <button type="button" class="btn s sm" data-pall="1">Show all</button></div>` : ''}`;
+      };
+      md.addEventListener('click', (e) => {
+        const t = e.target.closest('[data-pd],[data-ps],[data-pall],[data-px]'); if (!t) return;
+        if (t.dataset.pd != null) { day = Number(t.dataset.pd); paintPop(); return; }
+        if (t.dataset.pall) { all = true; paintPop(); return; }
+        if (t.dataset.ps) { md.close(); storeDetail(t.dataset.ps); return; }
+        const ds = vtDays(), sm = stMap(), { from, list } = popStores(cat, k, day), win = ds.slice(from, day + 1), lbl = k ? (vtRows().find((x) => x.c === cat && x.k === k) || {}).lbl || k : cname(cat);
+        downloadXlsx(list.map((o) => { const s = sm.get(o.s) || {}, row = { ...stCols(s), Store: o.s, 'Store name': s.name || '', Required: o.r[day] };
+          win.forEach((x, j) => { row[`${fmtDay(x)} present`] = o.p[from + j]; }); row.Gap = o.p[day] - o.r[day]; return row; }), `3PA_${String(lbl).replace(/\W+/g, '_')}_${ds[day]}.xlsx`, 'Stores');
+      });
+      paintPop();
+    }
+
+    function trendExcel() {
+      const n = vtShown(), off = S.vt.days - n, ds = vtDays().slice(off), rows = vtRows(), sm = stMap();
+      if (!rows.length) return toast('Nothing to export');
+      const zs = (x) => stCols(sm.get(x.s) || {}), nm = (x) => (sm.get(x.s) || {}).name || '';
+      const sorted = rows.slice().sort((a, b) => zs(a).ZFM.localeCompare(zs(b).ZFM) || zs(a).AM.localeCompare(zs(b).AM) || a.s.localeCompare(b.s) || a.c.localeCompare(b.c));
+      const g = new Map(); rows.forEach((x) => { const key = x.c + '|' + x.k; let o = g.get(key); if (!o) g.set(key, (o = { c: x.c, lbl: x.lbl, rows: [] })); o.rows.push(x); });
+      const summary = [...g.values()].sort((a, b) => a.c.localeCompare(b.c) || a.lbl.localeCompare(b.lbl)).map((o) => { const a = vtAgg(o.rows), row = { Dept: cname(o.c), 'Vendor / Brand': o.lbl }; let q = 0, p = 0;
+        ds.forEach((d, j) => { const i = off + j; q += a.r[i]; p += a.p[i]; row[`${fmtDay(d)} %`] = a.r[i] ? pct1(a.p[i], a.r[i]) : ''; }); row['Avg %'] = q ? pct1(p, q) : ''; return row; });
+      const base = (x) => ({ ...zs(x), Store: x.s, 'Store name': nm(x), Dept: cname(x.c), 'Vendor / Brand': x.lbl });
+      const byStore = sorted.map((x) => { const row = base(x); row['Required (latest)'] = x.r[S.vt.days - 1]; ds.forEach((d, j) => { row[`${fmtDay(d)} present`] = x.p[off + j]; }); return row; });
+      const raw = []; ds.forEach((d, j) => { const i = off + j; sorted.forEach((x) => { if (!x.r[i] && !x.p[i]) return; raw.push({ Date: d, ...base(x), Required: x.r[i], Present: x.p[i], Gap: x.p[i] - x.r[i], '%': x.r[i] ? pct1(Math.min(x.p[i], x.r[i]), x.r[i]) : '' }); }); });
+      downloadXlsxBook([['Vendor summary', summary], ['Vendor x Store', byStore], ['Raw', raw]], `3PA_Trend_${ds[0]}_to_${S.vt.end}_${S.shift}${S.cat ? '_' + S.cat : ''}.xlsx`);
+    }
+    function weakExcel() {
+      const L = weakList(), n = vtShown(), off = S.vt.days - n, ds = vtDays().slice(off), sm = stMap();
+      const list = S.wk === 'no' ? L.filter((x) => x.no) : S.wk === 'low' ? L.filter((x) => !x.no) : L;
+      if (!list.length) return toast('Nothing to export');
+      downloadXlsx(list.map((x) => { const s = sm.get(x.s) || {}, row = { ...stCols(s), Store: x.s, 'Store name': s.name || '', Dept: cname(x.c), 'Vendor / Brand': x.lbl, Required: x.r[S.vt.days - 1], 'No-punch days': x.no, 'Low days': x.low, 'No punch in a row': x.run };
+        ds.forEach((d, j) => { row[`${fmtDay(d)} present`] = x.p[off + j]; }); return row; }), `3PA_Weakest_stores_${S.vt.end}_${n}d.xlsx`, 'Weakest');
+    }
+    function vtClick(e) {
+      const t = e.target.closest('[data-vtg],[data-vp],[data-wk],[data-wkall],[data-wks],[data-vx]'); if (!t || !S.d) return false;
+      const D = t.dataset;
+      if (D.vtg) { if (S.vtOpen.has(D.vtg)) S.vtOpen.delete(D.vtg); else S.vtOpen.add(D.vtg); paintTrend(); return true; }
+      if (D.vp) { popup(D.vp, D.k || '', D.i != null ? Number(D.i) : S.vt.days - 1); return true; }
+      if (D.wk) { S.wk = D.wk; S.wkAll = false; paintWeak(); return true; }
+      if (D.wkall) { S.wkAll = true; paintWeak(); return true; }
+      if (D.wks) { storeDetail(D.wks); return true; }
+      if (vtOk()) { if (D.vx === 'trend') trendExcel(); else weakExcel(); }
+      return true;
+    }
+
     const donut = (v, c, size = 84) => { const R = 30, C = 2 * Math.PI * R, L = C * Math.min(v, 100) / 100;
       return `<svg width="${size}" height="${size}" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="${R}" fill="none" stroke="var(--track)" stroke-width="11"/><circle cx="43" cy="43" r="${R}" fill="none" stroke="${c}" stroke-width="11" stroke-dasharray="${L} ${C}" transform="rotate(-90 43 43)" stroke-linecap="round"/><text x="43" y="48" text-anchor="middle" font-size="16" font-weight="800" fill="var(--ink)">${v}%</text></svg>`; };
     // v5.8: IN / OUT cards (replace the colour legend) · data: dash_inout, filtered like everything else (scope + dept)
@@ -472,32 +611,14 @@
       req.forEach((q, s) => { if (!seen.has(s)) o.A += q; });
       return o;
     }
-    function paintLadder(raw) {
-      const cs = cats().filter((c) => c.id === (S.lock || S.cat) || !(S.lock || S.cat));
-      const ix = mkIx(raw);
-      const sums = cs.map((c) => { let q = 0, p = 0; const z = new Set(); ix.forEach((a, s) => a.forEach((x) => { if (x.c !== c.id) return; q += x.req; p += Math.min(x.p, x.req); if (x.req && !x.p) z.add(s); }));
-        return { c, q, p, v: pct(p, q), z: z.size }; });
+    function paintLadder() {
       let sg = '';
       if (S.d.sg_counts && hasCat('SEC') && catOk('SEC')) {
         const g = sgSum(), nS = cx().stores.length;
         sg = `<div class="sub" style="margin-top:12px;font-weight:700">Security · ${S.d.sg_final ? 'final (hours rule: P + H = present)' : 'live (punched IN)'} · ${nS} store${pl(nS)}</div>
           <div class="sgrow"><span class="tg ok" title="Present">P ${fmt(g.P)}</span><span class="tg acc" title="Manual present by RLPO / AM">P* ${fmt(g.Pstar)}</span><span class="tg amb" title="Half day">H ${fmt(g.H)}</span><span class="tg red" title="Absent">A ${fmt(g.A)}</span><span class="tg grey" title="IN without OUT: counts Absent until RLPO / AM decides">MP ${fmt(g.MP)} (A till decided)</span></div>`;
       }
-      // v5.5: brand (Travel / CDIT) or vendor (HK / Security) donuts for the picked dept · top 7 by requirement, highest % first
-      let bx = '';
-      if (S.cat) {
-        const keys = subKeys(), top = keys.slice(0, 7), rest = keys.slice(7);
-        const more = rest.reduce((o, x) => ({ q: o.q + x.q, p: o.p + x.p }), { q: 0, p: 0 });
-        const L = top.map((x) => ({ ...x, v: pct(x.p, x.q) })).sort((a, b) => b.v - a.v || b.q - a.q);
-        bx = `<div style="margin-top:10px"><b style="font-size:12px">${esc(cname(S.cat)).toUpperCase()} · ${subKind().toUpperCase()}-WISE</b>
-          ${S.bd && S.bd.loading ? `<div>${spin}</div>` : !keys.length ? '<div class="hint">No requirement in this view</div>' : `<div class="tw"><table style="min-width:0"><thead><tr><th class="l">${subKind()}</th><th>Req*</th><th>Avl</th><th>Gap</th><th>%</th></tr></thead><tbody>
-            ${L.map((x) => `<tr class="click" data-sub="${S.sub === x.k ? '' : esc(x.k)}"${S.sub === x.k ? ' style="background:var(--acc-l)"' : ''}><td class="l" title="${esc(x.name)}"><span class="lk">${esc(sl(x.name))}</span></td><td>${fmt(x.q)}</td><td>${fmt(x.p)}</td><td style="color:var(--red);font-weight:700">${x.q > x.p ? '-' + fmt(x.q - x.p) : '0'}</td><td>${x.q ? `<span class="tg ${x.v >= 90 ? 'ok' : x.v >= 70 ? 'amb' : 'red'}">${x.v}%</span>` : '—'}</td></tr>`).join('')}
-            ${rest.length ? `<tr><td class="l">+ ${rest.length} more</td><td>${fmt(more.q)}</td><td>${fmt(more.p)}</td><td></td><td>${more.q ? pct(more.p, more.q) + '%' : ''}</td></tr>` : ''}</tbody></table></div>`}</div>`;
-      }
-      V.q('[data-ld="lad"]').innerHTML = `<div class="tw"><table style="min-width:0"><thead><tr><th class="l">Dept</th><th>Req*</th><th>Avl</th><th>Gap</th><th>%</th><th>0 staff</th></tr></thead><tbody>${sums.map((x) => `<tr class="click" data-cat="${S.lock ? esc(x.c.id) : S.cat === x.c.id ? '' : esc(x.c.id)}"${S.cat === x.c.id ? ' style="background:var(--acc-l)"' : ''}>
-          <td class="l"><span class="lk">${esc(catName(x.c))}</span>${x.c.id === 'SEC' && x.q ? ` <span class="tg ${S.d.sg_final ? 'amb' : 'info'}" style="font-size:10px">${S.d.sg_final ? 'hours rule' : 'live'}</span>` : ''}</td><td>${fmt(x.q)}</td><td>${fmt(x.p)}</td><td style="color:var(--red);font-weight:700">${x.q > x.p ? '-' + fmt(x.q - x.p) : '0'}</td><td>${x.q ? `<span class="tg ${x.v >= 90 ? 'ok' : x.v >= 70 ? 'amb' : 'red'}">${x.v}%</span>` : '—'}</td><td>${x.z ? `<b style="color:var(--red)" title="stores with nobody">${x.z}</b>` : '–'}</td></tr>`).join('')}</tbody></table></div>
-        ${bx}
-        <div data-io>${ioHtml()}</div>${sg}`;
+      V.q('[data-ld="lad"]').innerHTML = `<div data-io>${ioHtml()}</div>${sg}`;
     }
     const sortSeg = () => `<div class="seg" title="Sort by %"><button type="button" data-sort="hi" class="${S.sort === 'hi' ? 'on' : ''}">▼ High % first</button><button type="button" data-sort="lo" class="${S.sort === 'lo' ? 'on' : ''}">▲ Low % first</button><button type="button" data-sort="az" class="${S.sort === 'az' ? 'on' : ''}" title="ZFM / AM / store name A–Z">A–Z name</button></div>`;
     const CAP = 150;
@@ -770,6 +891,7 @@
         if (dv.hmAm) { S.am = dv.hmAm; S.view = 'store'; S.cx = null; fillSelects(); }
         S.vw = 'det'; paint(); window.scrollTo(0, 0); if (dv.hmSt) storeDetail(dv.hmSt); return;
       }
+      if (vtClick(e)) return;
       const nb = e.target.closest('[data-nobk],[data-nobs],[data-nobf]');
       if (nb && S.d) {   // v5.9c: nobody list drill · ZFM/AM row → its stores · store row → staff
         if (nb.dataset.nobs) { storeDetail(nb.dataset.nobs); return; }
@@ -778,7 +900,7 @@
       }
       const m = e.target.closest('[data-nd],[data-mx],[data-mxc],[data-mxtop],tr[data-mxk],[data-sort],[data-sub],[data-all]');
       if (m && S.d) {
-        if (m.dataset.nd) { const k = Number(m.dataset.nd); if (k !== S.ndays) { S.ndays = k; load({ days: 1 }); } return; }
+        if (m.dataset.nd) { const k = Number(m.dataset.nd); if (k !== S.ndays) { S.ndays = k; S.wkAll = false; loadTrend(); paintTrend(); paintWeak(); } return; }
         if (m.dataset.sort) { if (S.sort !== m.dataset.sort) { S.sort = m.dataset.sort; repaint(); } return; }
         if (m.dataset.sub != null) { S.sub = m.dataset.sub; S.alert = ''; repaint(); return; }
         if (m.dataset.all) { S.all = true; paint(); return; }
@@ -822,16 +944,21 @@
     V.bar.addEventListener('change', (e) => {
       const f = e.target.dataset.f;
       if (f === 'date') { const v = e.target.value || todayIST(); S.date = v > todayIST() ? todayIST() : v; S.store = null; sdEl.innerHTML = ''; load(); }
+      if (f === 'ven') {
+        const v = e.target.value, at = v.indexOf('|');
+        if (at < 0) S.sub = ''; else { if (!S.lock) S.cat = v.slice(0, at); S.sub = v.slice(at + 1); }
+        S.alert = ''; S.mx = []; repaint(); loadBrands();
+      }
       if (f === 'zfm') { S.zfm = e.target.value; S.am = ''; S.path = []; fillSelects(); repaint(); }
       if (f === 'am') { S.am = e.target.value; S.path = []; repaint(); }
     });
     let qT = 0;
     V.bar.addEventListener('input', (e) => {
       if (e.target.dataset.f !== 'q') return;
-      e.target.value = e.target.value.toUpperCase(); S.q = e.target.value; S.path = [];
+      S.q = e.target.value; S.path = [];
       clearTimeout(qT); qT = setTimeout(() => { if (S.d) repaint(); }, 150);
     });
-    const fresh = () => { CACHE.clear(); S.bd = null; S.rt = null; load(); };
+    const fresh = () => { CACHE.clear(); S.bd = null; S.rt = null; S.vt = null; load(); };
     V.bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-f]'); if (!b) return;
       if (b.dataset.f === 'ref') fresh();
