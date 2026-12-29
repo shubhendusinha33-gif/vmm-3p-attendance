@@ -1089,8 +1089,21 @@ const Snip = {
     try {
       await loadScript(Snip.URL);
       const bg = getComputedStyle(document.body).backgroundColor || '#ffffff';
-      const cv = await window.html2canvas(el, { scale: Math.min(2, window.devicePixelRatio || 1) * 1.5, backgroundColor: bg, useCORS: true, logging: false,
-        windowWidth: Math.max(document.documentElement.scrollWidth, el.scrollWidth) });
+      // v5.10c: tables scroll inside a box → open the box in the copy, so the picture has every row and column (screen is not touched)
+      const isBox = (x) => { const c = getComputedStyle(x); return /auto|scroll|hidden/.test(c.overflowX + c.overflowY) && (x.scrollHeight > x.clientHeight + 1 || x.scrollWidth > x.clientWidth + 1) && !!x.querySelector('table,li'); };
+      const boxes = [...el.querySelectorAll('*')].filter(isBox); if (isBox(el)) boxes.push(el);
+      const h = el.offsetHeight + boxes.reduce((t, x) => t + x.scrollHeight - x.clientHeight, 0), w = el.offsetWidth + Math.max(0, ...boxes.map((x) => x.scrollWidth - x.clientWidth));
+      const ios = /iPhone|iPad/i.test(navigator.userAgent), side = ios ? 8000 : 16000, area = ios ? 16e6 : 12e7;   // browser picture size limits
+      const scale = Math.min(Math.min(2, window.devicePixelRatio || 1) * 1.5, side / h, side / w, Math.sqrt(area / (w * h)));
+      if (scale < 0.6) { toast('Too many rows for one picture. Use ⬇ Excel, or filter first.', 5000); return; }
+      boxes.forEach((x) => x.setAttribute('data-snipbox', '1')); el.setAttribute('data-sniproot', '1');
+      const cv = await window.html2canvas(el, { scale, backgroundColor: bg, useCORS: true, logging: false,
+        windowWidth: Math.max(document.documentElement.scrollWidth, el.scrollWidth),
+        onclone: (doc) => {
+          const st = doc.createElement('style');
+          st.textContent = `[data-snipbox]{max-height:none!important;height:auto!important;overflow:visible!important}[data-sniproot] th,[data-sniproot] td,[data-sniproot] .hd{position:static!important}[data-sniproot] .seg{display:flex!important;width:max-content!important;max-width:none!important}[data-sniproot]{max-width:none!important;${w > el.offsetWidth ? `width:${w}px!important` : ''}}`;
+          doc.head.appendChild(st);
+        } });
       const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
       const file = `${(name || 'snip').replace(/[^\w-]+/g, '_').slice(0, 40)}_${ymd(istNow())}.png`;
       const mobile = matchMedia('(max-width: 760px)').matches || /Android|iPhone/i.test(navigator.userAgent);
@@ -1103,7 +1116,7 @@ const Snip = {
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       toast('📷 Saved as picture');
     } catch (e) { toast('Could not snip: ' + (e.message || e), 4000); }
-    finally { document.body.classList.remove('snipping'); }
+    finally { document.body.classList.remove('snipping'); document.querySelectorAll('[data-snipbox],[data-sniproot]').forEach((x) => { x.removeAttribute('data-snipbox'); x.removeAttribute('data-sniproot'); }); }
   },
   pageEl() { return document.querySelector('.shmain .wrap') || document.querySelector('.shmain') || document.querySelector('main') || document.body; },
   // add a 📷 next to every card title (cards re-render, so watch the DOM; cheap, batched per frame)
