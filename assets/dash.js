@@ -418,8 +418,10 @@
     const vtDays = () => Array.from({ length: S.vt.days }, (_, i) => addDays(S.vt.end, i - (S.vt.days - 1)));
     const vtRows = () => S.vt.rows.filter((x) => cx().set.has(x.s) && catOk(x.c) && (!S.sub || x.k === S.sub));
     const vtShown = () => Math.min(S.ndays, S.vt.days);
-    function vtAgg(rows) {
+    // whole = dept level: present is capped at the store's total requirement (same rule as the top cards); else per vendor / brand
+    function vtAgg(rows, whole) {
       const o = { r: Array(S.vt.days).fill(0), p: Array(S.vt.days).fill(0) };
+      if (whole) { const m = new Map(); rows.forEach((x) => { const k = x.s + '|' + x.c; let y = m.get(k); if (!y) m.set(k, (y = { r: Array(S.vt.days).fill(0), p: Array(S.vt.days).fill(0) })); x.r.forEach((q, i) => { y.r[i] += q; y.p[i] += x.p[i]; }); }); rows = [...m.values()]; }
       rows.forEach((x) => x.r.forEach((q, i) => { o.r[i] += q; o.p[i] += Math.min(x.p[i], q); }));
       return o;
     }
@@ -464,25 +466,27 @@
         const g = new Map(); mine.forEach((x) => { let o = g.get(x.k); if (!o) g.set(x.k, (o = { k: x.k, lbl: x.lbl, rows: [] })); o.rows.push(x); });
         const kids = !open ? '' : [...g.values()].map((o) => ({ ...o, a: vtAgg(o.rows) })).sort((a, b) => b.a.r[S.vt.days - 1] - a.a.r[S.vt.days - 1] || a.lbl.localeCompare(b.lbl))
           .map((o) => line(`<span style="padding-left:18px"><span class="lk" data-vp="${esc(c.id)}" data-k="${esc(o.k)}" style="cursor:pointer" title="${esc(o.lbl)}">${esc(sl(o.lbl))}</span></span>`, o.a, c.id, o.k, '')).join('');
-        return line(`<b data-vtg="${esc(c.id)}" style="cursor:pointer;color:var(--acc);display:inline-block;width:14px">${open ? '▾' : '▸'}</b><span class="lk" data-vp="${esc(c.id)}" data-k="" style="cursor:pointer"><b>${esc(catName(c))}</b></span>`, vtAgg(mine), c.id, '', '') + kids;
+        return line(`<b data-vtg="${esc(c.id)}" style="cursor:pointer;color:var(--acc);display:inline-block;width:14px">${open ? '▾' : '▸'}</b><span class="lk" data-vp="${esc(c.id)}" data-k="" style="cursor:pointer"><b>${esc(catName(c))}</b></span>`, vtAgg(mine, !S.sub), c.id, '', '') + kids;
       }).join('');
-      box.innerHTML = `<div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">Dept / ${S.cat ? vtKind(S.cat) : 'Vendor'}</th><th>Req*</th>${ds.map((d) => `<th${isWeekend(d) ? ' style="color:var(--mut)"' : ''} title="${esc(fmtDate(d))}">${vtHead(d)}</th>`).join('')}<th>Avg</th><th>Avg gap</th></tr></thead><tbody>
-        ${body}${cs.length > 1 ? line('Total', vtAgg(rows), null, '', 'tt') : ''}${body ? '' : '<tr><td class="l" colspan="30" style="color:var(--mut)">No data in this view</td></tr>'}</tbody></table></div>`;
+      box.innerHTML = `<div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">Dept / ${S.cat ? vtKind(S.cat) : 'Vendor'}</th><th>Req*</th>${ds.map((d) => `<th${isWeekend(d) ? ' style="color:var(--mut)"' : ''} title="${esc(fmtDate(d))}">${vtHead(d)}</th>`).join('')}<th>Avg</th><th title="Average staff short per day in the ${n} days shown (required less present)">Avg gap / day</th></tr></thead><tbody>
+        ${body}${cs.length > 1 ? line('Total', vtAgg(rows, !S.sub), null, '', 'tt') : ''}${body ? '' : '<tr><td class="l" colspan="30" style="color:var(--mut)">No data in this view</td></tr>'}</tbody></table></div>`;
     }
 
     // weakest = store × vendor/brand with days where nobody punched IN, or below the "low" % (Settings)
     function weakList() {
       const n = vtShown(), off = S.vt.days - n, lim = Number(S.d.low_pct) || 70;
       return vtRows().map((x) => {
-        let no = 0, low = 0, run = 0;
+        let no = 0, low = 0, run = 0, rd = 0;
         for (let i = off; i < S.vt.days; i++) {
           if (!x.r[i]) continue;
+          rd++;
           if (!x.i[i] && !x.p[i]) { no++; run++; continue; }
           run = 0; if (pct(Math.min(x.p[i], x.r[i]), x.r[i]) < lim) low++;
         }
-        return { ...x, no, low, run };
-      }).filter((x) => x.no || x.low).sort((a, b) => b.no - a.no || b.low - a.low || b.run - a.run || a.s.localeCompare(b.s));
+        return { ...x, no, low, run, none: no > 0 && no === rd };
+      }).filter((x) => x.no || x.low).sort((a, b) => b.none - a.none || b.no - a.no || b.low - a.low || b.run - a.run || a.s.localeCompare(b.s));
     }
+    const wkPick = (L, v) => (v === 'no' ? L.filter((x) => x.none) : v === 'some' ? L.filter((x) => x.no && !x.none) : v === 'low' ? L.filter((x) => !x.no) : L);
     const stMap = () => new Map(S.d.stores.map((s) => [s.code, s]));
     const stCols = (s) => ({ ZFM: s.zfm_name || s.zfm || '—', AM: s.am_name || s.am || '—' });
     const cnt = (p, q) => (q ? `<span class="tg ${vtTone(pct(Math.min(p, q), q))}" title="${p} of ${q}">${p}</span>` : '—');
@@ -492,10 +496,10 @@
       const hd = (inner) => `<div class="hd"><div><h2>${title}</h2>${inner}</div><span class="ftl">${hideBtn('weak')}</span></div>`;
       if (S.hid.weak) { box.innerHTML = hd(''); return; }
       if (!vtOk()) { box.innerHTML = hd(vtMsg()); return; }
-      const all = weakList(), no = all.filter((x) => x.no), low = all.filter((x) => !x.no), L = S.wk === 'no' ? no : S.wk === 'low' ? low : all;
+      const all = weakList(), no = wkPick(all, 'no'), some = wkPick(all, 'some'), low = wkPick(all, 'low'), L = wkPick(all, S.wk);
       const shown = L.slice(0, S.wkAll ? CAP : 15), d5 = vtDays().slice(-5), off = S.vt.days - d5.length, sm = stMap();
-      box.innerHTML = `<div class="hd"><div><h2>${title}</h2><div class="sub">No punch = staff required but nobody punched IN · Low = below ${S.d.low_pct || 70}% · worst first</div></div>
-        <span class="ftl"><div class="seg">${[['all', 'All weak', all], ['no', 'No punch', no], ['low', 'Low punch', low]].map(([v, l, a]) => `<button type="button" data-wk="${v}" class="${S.wk === v ? 'on' : ''}">${l} <b>${fmt(a.length)}</b></button>`).join('')}</div><button type="button" class="btn sm" data-vx="weak">⬇ Excel</button>${hideBtn('weak')}</span></div>
+      box.innerHTML = `<div class="hd"><div><h2>${title}</h2><div class="sub">No punch = nobody punched IN on any required day · Missed some = nobody on 1 or more days · Low = below ${S.d.low_pct || 70}% · worst first</div></div>
+        <span class="ftl"><div class="seg">${[['all', 'All weak', all], ['no', `No punch all ${S.ndays} days`, no], ['some', 'Missed some days', some], ['low', 'Low punch', low]].map(([v, l, a]) => `<button type="button" data-wk="${v}" class="${S.wk === v ? 'on' : ''}">${l} <b>${fmt(a.length)}</b></button>`).join('')}</div><button type="button" class="btn sm" data-vx="weak">⬇ Excel</button>${hideBtn('weak')}</span></div>
         <div class="tw"><table class="wk7" style="min-width:0"><thead><tr><th class="l">ZFM</th><th class="l">AM</th><th class="l">Store</th><th class="l">${S.cat ? vtKind(S.cat) : 'Dept · vendor'}</th><th>Req*</th><th>No-punch days</th><th>Low days</th><th>No punch in a row</th>${d5.map((d) => `<th>${vtHead(d)}</th>`).join('')}</tr></thead><tbody>
         ${shown.map((x) => { const s = sm.get(x.s) || {}, c = stCols(s); return `<tr data-wks="${esc(x.s)}" style="cursor:pointer"><td class="l">${esc(c.ZFM)}</td><td class="l">${esc(c.AM)}</td><td class="l"><b>${esc(x.s)}</b> · ${esc(s.name || '')}</td><td class="l">${S.cat ? '' : esc(cname(x.c)) + ' · '}${esc(sl(x.lbl))}</td><td>${x.r[S.vt.days - 1]}</td><td><b style="color:var(--red)">${x.no}</b></td><td>${x.low}</td><td><b>${x.run ? x.run + ' day' + pl(x.run) : '–'}</b></td>${d5.map((_, j) => `<td>${cnt(x.p[off + j], x.r[off + j])}</td>`).join('')}</tr>`; }).join('') || '<tr><td class="l" colspan="13" style="color:var(--mut)">No weak store in this view 👍</td></tr>'}</tbody></table></div>
         ${L.length > shown.length ? `<div class="sub">Showing ${shown.length} of ${fmt(L.length)}${S.wkAll ? ' · Excel has all' : ` · <button type="button" class="btn s sm" data-wkall="1">Show more</button>`}</div>` : ''}`;
@@ -505,7 +509,7 @@
     function popStores(cat, k, d) {
       const from = Math.max(0, d - 4), g = new Map();
       S.vt.rows.filter((x) => x.c === cat && (!k || x.k === k) && cx().set.has(x.s)).forEach((x) => { let a = g.get(x.s); if (!a) g.set(x.s, (a = [])); a.push(x); });
-      return { from, list: [...g.entries()].map(([s, a]) => { const o = { s, ...vtAgg(a) }; let q = 0, p = 0; for (let i = from; i <= d; i++) { q += o.r[i]; p += o.p[i]; } o.q5 = q; o.v = q ? p / q : 1; return o; })
+      return { from, list: [...g.entries()].map(([s, a]) => { const o = { s, ...vtAgg(a, !k) }; let q = 0, p = 0; for (let i = from; i <= d; i++) { q += o.r[i]; p += o.p[i]; } o.q5 = q; o.v = q ? p / q : 1; return o; })
         .filter((o) => o.q5).sort((a, b) => a.v - b.v || b.q5 - a.q5 || a.s.localeCompare(b.s)) };
     }
     function popup(cat, k, d) {
@@ -513,7 +517,7 @@
       const md = modal('<div data-pop></div>'); md.style.maxWidth = '960px'; md.style.width = 'max-content';
       let day = d, all = false;
       const paintPop = () => {
-        const ds = vtDays(), rows = S.vt.rows.filter((x) => x.c === cat && (!k || x.k === k) && cx().set.has(x.s)), a = vtAgg(rows), n = vtShown(), off = S.vt.days - n;
+        const ds = vtDays(), rows = S.vt.rows.filter((x) => x.c === cat && (!k || x.k === k) && cx().set.has(x.s)), a = vtAgg(rows, !k), n = vtShown(), off = S.vt.days - n;
         const name = k ? (rows[0] ? rows[0].lbl : k) : cname(cat), sm = stMap(), { from, list } = popStores(cat, k, day), win = ds.slice(from, day + 1);
         const shown = list.slice(0, all ? list.length : CAP);
         md.querySelector('[data-pop]').innerHTML = `<div class="hd"><div><h3 style="margin:0">${esc(name)} · ${esc(fmtDay(ds[day]))}</h3><div class="sub">Required ${fmt(a.r[day])} · Present ${fmt(a.p[day])} · Gap <b style="color:var(--red)">${a.r[day] > a.p[day] ? '-' + fmt(a.r[day] - a.p[day]) : '0'}</b> · ${vtPct(a.p[day], a.r[day])}</div></div>
@@ -552,7 +556,7 @@
     }
     function weakExcel() {
       const L = weakList(), n = vtShown(), off = S.vt.days - n, ds = vtDays().slice(off), sm = stMap();
-      const list = S.wk === 'no' ? L.filter((x) => x.no) : S.wk === 'low' ? L.filter((x) => !x.no) : L;
+      const list = wkPick(L, S.wk);
       if (!list.length) return toast('Nothing to export');
       downloadXlsx(list.map((x) => { const s = sm.get(x.s) || {}, row = { ...stCols(s), Store: x.s, 'Store name': s.name || '', Dept: cname(x.c), 'Vendor / Brand': x.lbl, Required: x.r[S.vt.days - 1], 'No-punch days': x.no, 'Low days': x.low, 'No punch in a row': x.run };
         ds.forEach((d, j) => { row[`${fmtDay(d)} present`] = x.p[off + j]; }); return row; }), `3PA_Weakest_stores_${S.vt.end}_${n}d.xlsx`, 'Weakest');
